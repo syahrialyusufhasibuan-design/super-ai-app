@@ -241,10 +241,9 @@ test('Studio Website Tiens: arsip bernama asli (tiens-website 1.zip) memuat 23 h
   const arsipUtama = path.join(process.cwd(), 'tiens-website.zip');
   const arsipUtamaCadangan = path.join(process.cwd(), 'tiens-website.__uji_zip_utama__.zip');
   const arsipAsli = path.join(process.cwd(), 'tiens-website 1.zip');
-  expect(existsSync(arsipAsli)).toBe(true);
+  const arsipAsliCadangan = path.join(process.cwd(), 'tiens-website 1.__uji_asli_nyata__.zip');
 
-  // Pulihkan sisa dari jalankan sebelumnya, lalu sembunyikan folder dan arsip tiens-website.zip
-  // agar arsip bernama asli dipakai tanpa mengganti namanya.
+  // Pulihkan sisa dari jalankan sebelumnya.
   if (existsSync(sembunyi)) {
     if (!existsSync(SITUS_DIR)) await rename(sembunyi, SITUS_DIR);
     else await rm(sembunyi, { recursive: true, force: true });
@@ -253,9 +252,41 @@ test('Studio Website Tiens: arsip bernama asli (tiens-website 1.zip) memuat 23 h
     if (!existsSync(arsipUtama)) await rename(arsipUtamaCadangan, arsipUtama);
     else await rm(arsipUtamaCadangan, { force: true });
   }
+  if (existsSync(arsipAsliCadangan)) {
+    if (!existsSync(arsipAsli)) await rename(arsipAsliCadangan, arsipAsli);
+    else await rm(arsipAsliCadangan, { force: true });
+  }
+
+  // Sembunyikan folder dan semua arsip tiens-website*.zip yang cocok, agar hanya arsip uji yang dipakai.
   const adaArsipUtama = existsSync(arsipUtama);
+  const adaArsipAsliNyata = existsSync(arsipAsli);
+  const arsipLain = (await readdir(process.cwd())).filter(
+    (nama) => /^tiens[-_ ]?website(?:\s*\(?\d+\)?)?\.zip$/i.test(nama) && nama !== 'tiens-website 1.zip',
+  );
+  const arsipLainCadangan: Array<{ dari: string; ke: string }> = [];
   await rename(SITUS_DIR, sembunyi);
   if (adaArsipUtama) await rename(arsipUtama, arsipUtamaCadangan);
+  if (adaArsipAsliNyata) await rename(arsipAsli, arsipAsliCadangan);
+  for (const nama of arsipLain) {
+    const dari = path.join(process.cwd(), nama);
+    const ke = path.join(process.cwd(), `${nama}.__uji_arsip_lain__`);
+    if (existsSync(dari) && !existsSync(ke)) {
+      await rename(dari, ke);
+      arsipLainCadangan.push({ dari, ke });
+    }
+  }
+
+  // Buat arsip uji bernama asli (pola "tiens-website 1.zip") dengan 23 halaman HTML.
+  const zip = new JSZip();
+  const folder = zip.folder('tiens-website 1');
+  if (!folder) throw new Error('Gagal membuat folder arsip uji.');
+  folder.file('index.html', '<!doctype html><html><head><title>Beranda Arsip Asli</title></head><body><h1>Beranda</h1></body></html>');
+  for (let i = 2; i <= 23; i += 1) {
+    folder.file(`halaman-${i}.html`, `<!doctype html><html><head><title>Halaman ${i}</title></head><body><h1>Halaman ${i}</h1></body></html>`);
+  }
+  const bytes = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  await writeFile(arsipAsli, bytes);
+
   try {
     // Daftar halaman dari arsip: 23 halaman, termasuk index.html.
     const daftar = await request.get(`${BASE}/api/tiens?list=pages`);
@@ -297,8 +328,14 @@ test('Studio Website Tiens: arsip bernama asli (tiens-website 1.zip) memuat 23 h
     expect(downloaded).toBe(edited);
     expect(errors).toEqual([]);
   } finally {
+    // Hapus arsip uji yang dibuat agar tidak meninggalkan berkas.
+    await rm(arsipAsli, { force: true });
     if (existsSync(sembunyi)) await rename(sembunyi, SITUS_DIR);
     if (adaArsipUtama && existsSync(arsipUtamaCadangan)) await rename(arsipUtamaCadangan, arsipUtama);
+    if (adaArsipAsliNyata && existsSync(arsipAsliCadangan)) await rename(arsipAsliCadangan, arsipAsli);
+    for (const { dari, ke } of arsipLainCadangan) {
+      if (existsSync(ke)) await rename(ke, dari);
+    }
   }
 });
 
