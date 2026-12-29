@@ -22,7 +22,9 @@
     "test:e2e:admin": "node scripts/uji-admin-e2e.mjs",
     "test:e2e:ci": "npm run test:e2e:install && npm run test:e2e",
     "check:release": "node scripts/check-release.mjs",
-    "test:e2e:video-trim": "playwright test tests/e2e/video-trim-browsers.spec.ts --project=chrome --project=msedge"
+    "test:e2e:video-trim": "playwright test tests/e2e/video-trim-browsers.spec.ts --project=chrome --project=msedge",
+    "predev": "node scripts/sinkron-nexus.mjs",
+    "prebuild": "node scripts/sinkron-nexus.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

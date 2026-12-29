@@ -34,7 +34,7 @@ const transforms = {
   // Skrip khusus folder induk tidak boleh ikut ke salinan karena akan menunjuk folder yang salah.
   'package.json': (raw) => {
     const pkg = JSON.parse(raw);
-    for (const name of ['check:nexus', 'check:release']) delete pkg.scripts?.[name];
+    for (const name of ['check:nexus', 'check:release', 'predev', 'prebuild']) delete pkg.scripts?.[name];
     // Skrip check di salinan tidak boleh memanggil check:nexus yang sengaja dibuang.
     if (typeof pkg.scripts?.check === 'string') {
       pkg.scripts.check = pkg.scripts.check.replace(/\s*&&\s*npm run check:nexus\b/g, '');

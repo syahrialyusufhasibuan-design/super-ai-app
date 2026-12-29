@@ -249,6 +249,8 @@ src/components/*      panel UI lainnya
 
 ## Penyelarasan dengan Nexus
 
+Sinkronisasi `nexus-100-source` (salinan uji subfolder) berjalan otomatis sebelum `npm run dev` dan `npm run build` (`predev`/`prebuild`). Perintah manual: `node scripts/sinkron-nexus.mjs` (sinkron) dan `npm run check:nexus` (verifikasi). Untuk membatalkan otomatisasi, hapus skrip `predev` dan `prebuild` dari `package.json`.
+
 Prioritas fitur dan arsitektur [Nexus (nexus-research-lab/nexus)](https://github.com/nexus-research-lab/nexus) dipetakan ke aplikasi ini di [docs/NEXUS-SYNC.md](docs/NEXUS-SYNC.md). Yang sudah disinkronkan di kode: **memori agen berbasis berkas** (`MEMORY.md` + topik `memory/<slug>.md`, disimpan per profil di localStorage, bisa disunting di **Pengaturan → Memori agen**, dan ikut dikirim ke Chat serta Coder Agent), **negosiasi kapabilitas** (blok `nexus.capabilities` di `/api/status` berisi kapabilitas yang benar-benar siap), dan **semantik pengiriman pesan** `durable`/`ephemeral`/`transient` sebagai kontrak terdokumentasi. Yang belum: Room multi-agen, Goal/WorkGraph, dan Echo/tugas terjadwal. Yang sengaja tidak diadopsi: Runtime Go `nxs` sebagai proses terpisah, WebSocket, database produk, akun, dan Connector/MCP.
 
 ## Cadangan lengkap perangkat (berversi)
