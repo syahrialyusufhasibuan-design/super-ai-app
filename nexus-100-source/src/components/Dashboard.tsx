@@ -204,6 +204,9 @@ export default function Dashboard({ onNavigate, onQuickPrompt, providerLabel, st
   return (
     <section className="h-full min-h-0 overflow-y-auto bg-[#090B10]">
       <div className="border-b border-white/5 bg-[#0B0E17]/80 px-4 py-3 backdrop-blur">
+        <div className="mx-auto max-w-6xl pb-2 text-xs text-zinc-400">
+          <span className="font-semibold text-zinc-200">SuperAI Studio</span> — aplikasi studio kreatif &amp; produktivitas di perangkat: chat AI, pembuatan aplikasi, gambar, video, dokumen, dan perkakas berkas. Semua fitur inti berjalan tanpa API key; kunci opsional menambah kuota.
+        </div>
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 text-xs text-cyan-400/90">
             <span className={`h-1.5 w-1.5 rounded-full ${status ? 'animate-pulse bg-emerald-400' : 'bg-zinc-500'}`} />
