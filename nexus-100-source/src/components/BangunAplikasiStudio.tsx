@@ -41,6 +41,8 @@ export default function BangunAplikasiStudio({
           jenis: data.jenis as JenisAplikasi,
           html: data.html,
           ringkasan: typeof data.ringkasan === 'string' ? data.ringkasan : '',
+          kegunaan: typeof data.kegunaan === 'string' ? data.kegunaan : '',
+          item: Array.isArray(data.item) ? data.item.filter((x): x is string => typeof x === 'string') : [],
           brief: typeof data.brief === 'string' ? data.brief : '',
         };
       }
@@ -69,7 +71,7 @@ export default function BangunAplikasiStudio({
       const next: Tersimpan = { ...res, brief };
       setHasil(next);
       saveStudioResult(STORE, JSON.stringify(next));
-      setNote(`Aplikasi "${res.judul}" siap. Pratinjau tampil di kanan.`);
+      setNote(`Aplikasi "${res.judul}" siap. Kegunaan dan ${res.item.length} item terlihat di pratinjau.`);
       setError('');
       setTersimpan(false);
     } catch (e) {
@@ -126,8 +128,8 @@ export default function BangunAplikasiStudio({
           <Hammer className="h-5 w-5 text-cyan-300" /> Bangun Aplikasi
         </h2>
         <p className="mt-1 max-w-3xl text-sm text-zinc-400">
-          Tulis brief, pilih jenis aplikasi, lalu Bangun Aplikasi. Hasilnya satu berkas HTML mandiri: formulir, tabel
-          data, pencarian, dan ekspor CSV. Pratinjau berjalan di bingkai aman dan data disimpan di perangkat.
+          Tulis untuk apa aplikasinya, pilih jenis, lalu Bangun Aplikasi. Hasilnya menampilkan kegunaan, daftar item
+          yang disimpan, contoh baris, formulir, pencarian, dan ekspor CSV. Pratinjau berjalan di bingkai aman.
         </p>
       </header>
 
@@ -150,6 +152,20 @@ export default function BangunAplikasiStudio({
               ))}
             </select>
           </label>
+          {jenis !== 'auto' && (
+            <div className="mb-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[11px] leading-relaxed text-zinc-400">
+              <p>
+                <span className="font-semibold text-cyan-200">Kegunaan.</span>{' '}
+                {JENIS_APLIKASI.find((j) => j.id === jenis)?.kegunaan}
+              </p>
+              <p className="mt-1">
+                <span className="font-semibold text-cyan-200">Item.</span>{' '}
+                {JENIS_APLIKASI.find((j) => j.id === jenis)
+                  ?.kolom.map((k) => k.label)
+                  .join(' · ')}
+              </p>
+            </div>
+          )}
           <textarea
             value={brief}
             onChange={(e) => setBrief(e.target.value)}
@@ -189,6 +205,20 @@ export default function BangunAplikasiStudio({
             <span className="font-semibold uppercase tracking-wider">Pratinjau aplikasi</span>
             {hasil && <span className="truncate text-zinc-400">{hasil.judul}</span>}
           </div>
+          {hasil && (hasil.kegunaan || hasil.item.length > 0) && (
+            <div className="mb-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs leading-relaxed text-zinc-300">
+              {hasil.kegunaan && (
+                <p>
+                  <span className="font-semibold text-cyan-200">Kegunaan.</span> {hasil.kegunaan}
+                </p>
+              )}
+              {hasil.item.length > 0 && (
+                <p className={hasil.kegunaan ? 'mt-1' : undefined}>
+                  <span className="font-semibold text-cyan-200">Item.</span> {hasil.item.join(' · ')}
+                </p>
+              )}
+            </div>
+          )}
           {hasil ? (
             <iframe
               data-testid="bangunapp-frame"

@@ -22,7 +22,8 @@ const files = [
   '.env.example',
 ];
 // Skrip yang hanya dipakai di folder induk untuk mengelola salinan ini.
-const rootOnly = new Set(['scripts/sinkron-nexus.mjs', 'scripts/check-release.mjs']);
+// tes subfolder menguji salinan nexus dari akar proyek induk, jadi tidak berlaku di dalam salinan.
+const rootOnly = new Set(['scripts/sinkron-nexus.mjs', 'scripts/check-release.mjs', 'tests/tiens-subfolder.test.mjs']);
 
 const toPosix = (value) => value.split(sep).join('/');
 const skipSource = (source) => !rootOnly.has(toPosix(relative(root, source)));
@@ -34,6 +35,14 @@ const transforms = {
   'package.json': (raw) => {
     const pkg = JSON.parse(raw);
     for (const name of ['check:nexus', 'check:release']) delete pkg.scripts?.[name];
+    // Skrip check di salinan tidak boleh memanggil check:nexus yang sengaja dibuang.
+    if (typeof pkg.scripts?.check === 'string') {
+      pkg.scripts.check = pkg.scripts.check.replace(/\s*&&\s*npm run check:nexus\b/g, '');
+    }
+    // Tes mirror subfolder hanya berlaku di akar proyek induk, bukan di salinan.
+    if (typeof pkg.scripts?.['test:node'] === 'string') {
+      pkg.scripts['test:node'] = pkg.scripts['test:node'].replace(/\s*tests\/tiens-subfolder\.test\.mjs\b/g, '');
+    }
     return `${JSON.stringify(pkg, null, 2)}\n`;
   },
 };

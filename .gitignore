@@ -18,6 +18,7 @@
 /.superai-cache/
 /.repair/
 /test-results/
+/.tmp-admin-server/
 /tsconfig.tsbuildinfo
 /nexus-100-source/tsconfig.tsbuildinfo
 

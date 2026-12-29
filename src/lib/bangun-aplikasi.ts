@@ -16,8 +16,12 @@ export interface DefAplikasi {
   id: JenisAplikasi;
   label: string;
   hint: string;
+  /** Kalimat yang menjelaskan untuk apa aplikasi ini dipakai. */
+  kegunaan: string;
   judulBawaan: string;
   kolom: KolomAplikasi[];
+  /** Baris contoh. Nilai `@hari` diganti tanggal saat aplikasi dibuat. */
+  contoh: Record<string, string>[];
   /** Kolom angka yang dijumlahkan untuk kartu ringkasan, mis. nilai stok. */
   jumlah?: { label: string; hitung: (baris: Record<string, string>) => number; ekspresi: string };
 }
@@ -27,6 +31,7 @@ export const JENIS_APLIKASI: DefAplikasi[] = [
     id: 'kasir',
     label: 'Kasir / POS',
     hint: 'Daftar produk dengan harga dan jumlah, total nilai otomatis',
+    kegunaan: 'Mencatat produk yang dijual, lengkap dengan kategori, harga, dan jumlah, lalu menghitung total nilai barang.',
     judulBawaan: 'Kasir Sederhana',
     kolom: [
       { key: 'nama', label: 'Nama produk', tipe: 'teks' },
@@ -34,12 +39,18 @@ export const JENIS_APLIKASI: DefAplikasi[] = [
       { key: 'harga', label: 'Harga', tipe: 'angka' },
       { key: 'jumlah', label: 'Jumlah', tipe: 'angka' },
     ],
+    contoh: [
+      { nama: 'Kopi susu', kategori: 'Minuman', harga: '18000', jumlah: '12' },
+      { nama: 'Roti bakar', kategori: 'Makanan', harga: '15000', jumlah: '8' },
+      { nama: 'Air mineral', kategori: 'Minuman', harga: '5000', jumlah: '24' },
+    ],
     jumlah: { label: 'Total nilai', hitung: (b) => Number(b.harga || 0) * Number(b.jumlah || 0), ekspresi: 'Number(b.harga || 0) * Number(b.jumlah || 0)' },
   },
   {
     id: 'absensi',
     label: 'Absensi',
     hint: 'Catat kehadiran harian per orang',
+    kegunaan: 'Mencatat kehadiran tiap orang pada satu tanggal: hadir, izin, sakit, atau alpa, plus catatan bila perlu.',
     judulBawaan: 'Absensi Harian',
     kolom: [
       { key: 'nama', label: 'Nama', tipe: 'teks' },
@@ -47,11 +58,17 @@ export const JENIS_APLIKASI: DefAplikasi[] = [
       { key: 'status', label: 'Status', tipe: 'pilihan', pilihan: ['Hadir', 'Izin', 'Sakit', 'Alpa'] },
       { key: 'catatan', label: 'Catatan', tipe: 'catatan' },
     ],
+    contoh: [
+      { nama: 'Siti Rahma', tanggal: '@hari', status: 'Hadir', catatan: '' },
+      { nama: 'Budi Santoso', tanggal: '@hari', status: 'Izin', catatan: 'Keperluan keluarga' },
+      { nama: 'Dewi Lestari', tanggal: '@hari', status: 'Sakit', catatan: 'Surat dokter menyusul' },
+    ],
   },
   {
     id: 'inventaris',
     label: 'Inventaris',
     hint: 'Daftar barang, jumlah, harga, dan lokasi',
+    kegunaan: 'Mencatat barang yang dimiliki: berapa jumlahnya, harga satuannya, dan di lokasi mana barang itu disimpan.',
     judulBawaan: 'Inventaris Barang',
     kolom: [
       { key: 'nama', label: 'Nama barang', tipe: 'teks' },
@@ -59,23 +76,34 @@ export const JENIS_APLIKASI: DefAplikasi[] = [
       { key: 'harga', label: 'Harga satuan', tipe: 'angka' },
       { key: 'lokasi', label: 'Lokasi', tipe: 'teks' },
     ],
+    contoh: [
+      { nama: 'Kursi lipat', jumlah: '20', harga: '75000', lokasi: 'Gudang A' },
+      { nama: 'Proyektor', jumlah: '2', harga: '2500000', lokasi: 'Ruang rapat' },
+      { nama: 'Spidol whiteboard', jumlah: '15', harga: '8000', lokasi: 'Lemari ATK' },
+    ],
     jumlah: { label: 'Total nilai', hitung: (b) => Number(b.harga || 0) * Number(b.jumlah || 0), ekspresi: 'Number(b.harga || 0) * Number(b.jumlah || 0)' },
   },
   {
     id: 'catatan',
     label: 'Catatan',
     hint: 'Catatan bebas dengan tanggal',
+    kegunaan: 'Menyimpan catatan dengan judul, tanggal, dan isi agar bisa dicari lagi nanti.',
     judulBawaan: 'Catatan Saya',
     kolom: [
       { key: 'judul', label: 'Judul', tipe: 'teks' },
       { key: 'tanggal', label: 'Tanggal', tipe: 'tanggal' },
       { key: 'isi', label: 'Isi', tipe: 'catatan' },
     ],
+    contoh: [
+      { judul: 'Ide menu minggu ini', tanggal: '@hari', isi: 'Senin soto, Rabu nasi goreng, Jumat mie ayam.' },
+      { judul: 'Yang harus diingat', tanggal: '@hari', isi: 'Bayar listrik sebelum tanggal 5 dan cek stok gula.' },
+    ],
   },
   {
     id: 'tugas',
     label: 'Daftar Tugas',
     hint: 'Tugas dengan prioritas dan status',
+    kegunaan: 'Mencatat pekerjaan yang harus diselesaikan, beserta prioritas, status, dan tenggat.',
     judulBawaan: 'Daftar Tugas',
     kolom: [
       { key: 'judul', label: 'Tugas', tipe: 'teks' },
@@ -83,11 +111,17 @@ export const JENIS_APLIKASI: DefAplikasi[] = [
       { key: 'status', label: 'Status', tipe: 'pilihan', pilihan: ['Belum', 'Sedang dikerjakan', 'Selesai'] },
       { key: 'tenggat', label: 'Tenggat', tipe: 'tanggal' },
     ],
+    contoh: [
+      { judul: 'Susun daftar belanja', prioritas: 'Tinggi', status: 'Sedang dikerjakan', tenggat: '@hari' },
+      { judul: 'Hubungi pemasok kopi', prioritas: 'Sedang', status: 'Belum', tenggat: '@hari' },
+      { judul: 'Rapikan meja kasir', prioritas: 'Rendah', status: 'Selesai', tenggat: '@hari' },
+    ],
   },
   {
     id: 'jadwal',
     label: 'Jadwal',
     hint: 'Kegiatan dengan tanggal, jam, dan tempat',
+    kegunaan: 'Mencatat kegiatan yang akan atau sudah berjalan, lengkap dengan tanggal, jam, dan tempat.',
     judulBawaan: 'Jadwal Kegiatan',
     kolom: [
       { key: 'kegiatan', label: 'Kegiatan', tipe: 'teks' },
@@ -95,17 +129,28 @@ export const JENIS_APLIKASI: DefAplikasi[] = [
       { key: 'jam', label: 'Jam', tipe: 'teks' },
       { key: 'tempat', label: 'Tempat', tipe: 'teks' },
     ],
+    contoh: [
+      { kegiatan: 'Buka kasir pagi', tanggal: '@hari', jam: '07.00', tempat: 'Warung depan' },
+      { kegiatan: 'Cek stok bahan', tanggal: '@hari', jam: '10.00', tempat: 'Dapur' },
+      { kegiatan: 'Tutup dan hitung kas', tanggal: '@hari', jam: '21.00', tempat: 'Kasir' },
+    ],
   },
   {
     id: 'keuangan',
     label: 'Keuangan',
     hint: 'Catat pemasukan dan pengeluaran sederhana',
+    kegunaan: 'Mencatat setiap pemasukan dan pengeluaran, lalu menghitung saldo dari selisih keduanya.',
     judulBawaan: 'Buku Keuangan',
     kolom: [
       { key: 'keterangan', label: 'Keterangan', tipe: 'teks' },
       { key: 'jenis', label: 'Jenis', tipe: 'pilihan', pilihan: ['Pemasukan', 'Pengeluaran'] },
       { key: 'jumlah', label: 'Jumlah', tipe: 'angka' },
       { key: 'tanggal', label: 'Tanggal', tipe: 'tanggal' },
+    ],
+    contoh: [
+      { keterangan: 'Penjualan pagi', jenis: 'Pemasukan', jumlah: '350000', tanggal: '@hari' },
+      { keterangan: 'Beli bahan baku', jenis: 'Pengeluaran', jumlah: '120000', tanggal: '@hari' },
+      { keterangan: 'Ongkos antar', jenis: 'Pengeluaran', jumlah: '25000', tanggal: '@hari' },
     ],
     jumlah: {
       label: 'Saldo (pemasukan − pengeluaran)',
@@ -117,11 +162,16 @@ export const JENIS_APLIKASI: DefAplikasi[] = [
     id: 'umum',
     label: 'Daftar umum',
     hint: 'Daftar serbaguna: nama, keterangan, jumlah',
+    kegunaan: 'Menyimpan daftar item berisi nama, keterangan, dan jumlah untuk keperluan apa pun.',
     judulBawaan: 'Aplikasi Daftar',
     kolom: [
       { key: 'nama', label: 'Nama', tipe: 'teks' },
       { key: 'keterangan', label: 'Keterangan', tipe: 'teks' },
       { key: 'jumlah', label: 'Jumlah', tipe: 'angka' },
+    ],
+    contoh: [
+      { nama: 'Item pertama', keterangan: 'Contoh keterangan', jumlah: '1' },
+      { nama: 'Item kedua', keterangan: 'Bisa diubah atau dihapus', jumlah: '3' },
     ],
     jumlah: { label: 'Total jumlah', hitung: (b) => Number(b.jumlah || 0), ekspresi: 'Number(b.jumlah || 0)' },
   },
@@ -178,6 +228,39 @@ export interface HasilAplikasi {
   jenis: JenisAplikasi;
   html: string;
   ringkasan: string;
+  kegunaan: string;
+  item: string[];
+}
+
+function hariIni(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function contohSiap(def: DefAplikasi): Record<string, string>[] {
+  const tgl = hariIni();
+  return def.contoh.map((baris) => {
+    const out: Record<string, string> = {};
+    for (const [kunci, nilai] of Object.entries(baris)) out[kunci] = nilai === '@hari' ? tgl : nilai;
+    return out;
+  });
+}
+
+function artiKolom(kolom: KolomAplikasi): string {
+  if (kolom.tipe === 'angka') return 'angka';
+  if (kolom.tipe === 'tanggal') return 'tanggal';
+  if (kolom.tipe === 'catatan') return 'catatan';
+  if (kolom.tipe === 'pilihan') return 'pilihan';
+  return 'teks';
+}
+
+function teksKegunaan(brief: string, def: DefAplikasi): string {
+  const bersih = brief.replace(/\s+/g, ' ').trim();
+  const permintaan = bersih.charAt(0).toUpperCase() + bersih.slice(1);
+  const sudahAda = def.kegunaan.toLowerCase().includes(bersih.toLowerCase());
+  if (sudahAda || bersih.length < 8) return def.kegunaan;
+  return `${def.kegunaan} Permintaan: ${permintaan.replace(/[.]+$/, '')}.`;
 }
 
 /** Susun aplikasi web satu berkas (HTML + CSS + JS) dari brief dan jenis yang dipilih. */
@@ -188,6 +271,9 @@ export function buatAplikasi(brief: string, jenis?: JenisAplikasi): HasilAplikas
   const def = defAplikasi(jenisFinal);
   const judul = judulDariBrief(bersih, def);
   const simpan = kunciSimpan(jenisFinal, judul);
+  const kegunaan = teksKegunaan(bersih, def);
+  const contoh = contohSiap(def);
+  const item = def.kolom.map((k) => k.label);
 
   const html = `<!doctype html>
 <html lang="id">
@@ -227,23 +313,39 @@ export function buatAplikasi(brief: string, jenis?: JenisAplikasi): HasilAplikas
   th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #5b6780; background: #f8fafd; }
   td.angka, th.angka { text-align: right; white-space: nowrap; }
   .kosong { text-align: center; color: #7b879c; padding: 22px 10px; font-size: 13px; }
-  .aksi { display: flex; gap: 6px; }
+  .lencana { display: inline-block; margin: 0 0 8px; padding: 3px 8px; border-radius: 999px; background: #e8eeff; color: #2a45c4; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+  h2.bagian { margin: 0 0 8px; font-size: 15px; }
+  .pengantar { margin: 0 0 10px; font-size: 13px; color: #5b6780; }
+  .chip { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .chip li { background: #f4f7ff; border: 1px solid #d9e2f5; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 600; }
+  .chip small { margin-left: 6px; color: #5b6780; font-weight: 500; }
+  .catatan-contoh { margin: 8px 0 0; font-size: 12px; color: #3d5a32; background: #eef8ea; border-radius: 9px; padding: 8px 10px; }
   @media (max-width: 560px) { body { padding: 14px 10px 40px; } header h1 { font-size: 19px; } }
 </style>
 </head>
 <body>
 <main>
   <header>
+    <p class="lencana">${esc(def.label)}</p>
     <h1>${esc(judul)}</h1>
-    <p>${esc(def.hint)}. Data disimpan di perangkat ini.</p>
+    <p><strong>Kegunaan.</strong> ${esc(kegunaan)} Data tetap di perangkat ini.</p>
   </header>
 
+  <section class="kartu">
+    <h2 class="bagian">Item di dalamnya</h2>
+    <p class="pengantar">Setiap baris di daftar menyimpan item berikut.</p>
+    <ul class="chip">
+      ${def.kolom.map((k) => `<li>${esc(k.label)}<small>${esc(artiKolom(k))}</small></li>`).join('')}
+    </ul>
+  </section>
+
   <section class="statistik">
-    <div class="stat"><span>Jumlah data</span><strong id="stat-jumlah">0</strong></div>
+    <div class="stat"><span>Jumlah item</span><strong id="stat-jumlah">0</strong></div>
     ${def.jumlah ? `<div class="stat"><span>${esc(def.jumlah.label)}</span><strong id="stat-total">0</strong></div>` : ''}
   </section>
 
   <section class="kartu">
+    <h2 class="bagian">Tambah item</h2>
     <form id="form" class="baris" autocomplete="off">
       ${def.kolom
         .map((k, idxK) => {
@@ -267,8 +369,10 @@ export function buatAplikasi(brief: string, jenis?: JenisAplikasi): HasilAplikas
   </section>
 
   <section class="kartu">
+    <h2 class="bagian">Daftar item</h2>
+    <p id="info-contoh" class="catatan-contoh" hidden>Baris di bawah ini contoh agar isi aplikasi langsung terlihat. Hapus atau ganti dengan data Anda.</p>
     <div class="cari">
-      <input id="cari" type="search" placeholder="Cari data…" aria-label="Cari data">
+      <input id="cari" type="search" placeholder="Cari item…" aria-label="Cari item">
       <button type="button" id="ekspor" class="halus">Ekspor CSV</button>
     </div>
     <div class="tabel-bungkus">
@@ -277,7 +381,7 @@ export function buatAplikasi(brief: string, jenis?: JenisAplikasi): HasilAplikas
         <tbody id="isi"></tbody>
       </table>
     </div>
-    <p id="kosong" class="kosong" hidden>Belum ada data. Tambah lewat formulir di atas.</p>
+    <p id="kosong" class="kosong" hidden>Belum ada item. Tambah lewat formulir di atas.</p>
   </section>
 </main>
 <script>
@@ -285,8 +389,10 @@ export function buatAplikasi(brief: string, jenis?: JenisAplikasi): HasilAplikas
   var KOLOM = ${JSON.stringify(def.kolom)};
   var TIPE = ${JSON.stringify(def.jumlah ? def.jumlah.label : '')};
   var KUNCI = ${JSON.stringify(simpan)};
+  var CONTOH = ${JSON.stringify(contoh)};
   var data = [];
   var cari = '';
+  var contohAktif = false;
 
   function muat() {
     try {
@@ -294,6 +400,15 @@ export function buatAplikasi(brief: string, jenis?: JenisAplikasi): HasilAplikas
       var arr = raw ? JSON.parse(raw) : [];
       data = Array.isArray(arr) ? arr : [];
     } catch (e) { data = []; }
+    if (!data.length && CONTOH.length) {
+      data = CONTOH.map(function (b) {
+        var o = {};
+        for (var k in b) o[k] = b[k];
+        return o;
+      });
+      contohAktif = true;
+      simpan();
+    }
   }
   function simpan() {
     try { localStorage.setItem(KUNCI, JSON.stringify(data)); } catch (e) { /* pratinjau berpasir: simpan dilewati */ }
@@ -342,6 +457,8 @@ export function buatAplikasi(brief: string, jenis?: JenisAplikasi): HasilAplikas
       elTotal.textContent = TIPE.indexOf('Saldo') === 0 ? 'Rp ' + angka(t) : angka(t);
     }
     document.getElementById('kosong').hidden = tampil.length > 0;
+    var info = document.getElementById('info-contoh');
+    if (info) info.hidden = !contohAktif || tampil.length === 0;
   }
   function tambah(ev) {
     ev.preventDefault();
@@ -357,6 +474,7 @@ export function buatAplikasi(brief: string, jenis?: JenisAplikasi): HasilAplikas
       if (String(v) !== '') adaIsi = true;
     }
     if (!adaIsi) return;
+    contohAktif = false;
     data.push(baris);
     simpan();
     gambar();
@@ -366,6 +484,7 @@ export function buatAplikasi(brief: string, jenis?: JenisAplikasi): HasilAplikas
   }
   function hapus(idx) {
     if (idx < 0 || idx >= data.length) return;
+    contohAktif = false;
     data.splice(idx, 1);
     simpan();
     gambar();
@@ -409,6 +528,8 @@ export function buatAplikasi(brief: string, jenis?: JenisAplikasi): HasilAplikas
     judul,
     jenis: jenisFinal,
     html,
-    ringkasan: `${def.label} · ${def.kolom.length} kolom · ${judul}`,
+    ringkasan: `${def.label} · ${item.length} item · ${judul}`,
+    kegunaan,
+    item,
   };
 }

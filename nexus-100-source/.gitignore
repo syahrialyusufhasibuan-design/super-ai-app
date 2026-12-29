@@ -6,5 +6,6 @@ node_modules/
 # Berkas lingkungan lokal
 .env.local
 
-# Arsip zip
+# Arsip zip (kecuali penanda kosong agar rute Tiens tidak naik ke folder induk)
 *.zip
+!/tiens-website.zip
