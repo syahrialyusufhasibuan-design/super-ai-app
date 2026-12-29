@@ -5,7 +5,7 @@ import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 export const metadata: Metadata = {
   title: 'SuperAI Studio — AI serba bisa, gratis tanpa API key',
   description:
-    'Workspace AI all-in-one: chat, agen kerja, kode, riset web bersumber, pembuatan gambar, video reel, dan suara. Jalankan tanpa biaya dan tanpa kartu kredit.',
+    'Ruang kerja AI di komputer Anda: menulis dokumen, membuat gambar dan video, membangun aplikasi, serta bertanya ke AI. Jalan tanpa API key wajib.',
   applicationName: 'SuperAI Studio',
   keywords: ['AI gratis', 'tanpa API key', 'chat AI', 'gambar AI', 'video AI', 'TTS', 'STT', 'Indonesia'],
   manifest: '/manifest.webmanifest',

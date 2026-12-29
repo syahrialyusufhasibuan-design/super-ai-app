@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
 
@@ -113,6 +113,7 @@ test('Studio Website Tiens: memakai halaman cadangan saat folder dan arsip tidak
   const sembunyi = path.join(process.cwd(), 'tiens-website.__uji_hilang__');
   const arsip = path.join(process.cwd(), 'tiens-website.zip');
   const arsipCadangan = path.join(process.cwd(), 'tiens-website.__uji_zip_asli__.zip');
+  const akhiranSembunyi = '.__uji_hilang__';
   // Pulihkan sisa folder/arsip dari jalankan sebelumnya, lalu sembunyikan keduanya sementara.
   if (existsSync(sembunyi)) {
     if (!existsSync(SITUS_DIR)) await rename(sembunyi, SITUS_DIR);
@@ -122,9 +123,24 @@ test('Studio Website Tiens: memakai halaman cadangan saat folder dan arsip tidak
     if (!existsSync(arsip)) await rename(arsipCadangan, arsip);
     else await rm(arsipCadangan, { force: true });
   }
+  for (const nama of await readdir(process.cwd())) {
+    if (nama.endsWith(`.zip${akhiranSembunyi}`)) {
+      const asli = nama.slice(0, -akhiranSembunyi.length);
+      if (!existsSync(path.join(process.cwd(), asli))) await rename(path.join(process.cwd(), nama), path.join(process.cwd(), asli));
+      else await rm(path.join(process.cwd(), nama), { force: true });
+    }
+  }
   const adaArsipAsli = existsSync(arsip);
   await rename(SITUS_DIR, sembunyi);
   if (adaArsipAsli) await rename(arsip, arsipCadangan);
+  // Sembunyikan juga arsip bernama asli (mis. "tiens-website 1.zip") agar tidak ada sumber situs sama sekali.
+  const arsipLain: { asli: string; cadangan: string }[] = [];
+  for (const nama of await readdir(process.cwd())) {
+    if (/^tiens[-_ ]?website(?:\s*\(?\d+\)?)?\.zip$/i.test(nama)) {
+      await rename(path.join(process.cwd(), nama), path.join(process.cwd(), `${nama}${akhiranSembunyi}`));
+      arsipLain.push({ asli: nama, cadangan: `${nama}${akhiranSembunyi}` });
+    }
+  }
   try {
     // Tanpa folder dan arsip, rute /api/tiens melayani halaman cadangan index.html.
     const daftar = await request.get(`${BASE}/api/tiens?list=pages`);
@@ -149,6 +165,10 @@ test('Studio Website Tiens: memakai halaman cadangan saat folder dan arsip tidak
   } finally {
     if (existsSync(sembunyi)) await rename(sembunyi, SITUS_DIR);
     if (adaArsipAsli && existsSync(arsipCadangan)) await rename(arsipCadangan, arsip);
+    for (const { asli, cadangan } of arsipLain) {
+      const jalurCadangan = path.join(process.cwd(), cadangan);
+      if (existsSync(jalurCadangan)) await rename(jalurCadangan, path.join(process.cwd(), asli));
+    }
   }
 
   // Setelah folder dipulihkan dan halaman dimuat ulang, daftar halaman situs lengkap tersedia lagi.

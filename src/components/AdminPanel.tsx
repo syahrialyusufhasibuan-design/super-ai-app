@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Archive, FileText, Loader2, Save, Search, ShieldCheck } from 'lucide-react';
+import { Archive, Crown, FileText, Loader2, Save, Search, ShieldCheck } from 'lucide-react';
+import type { PlanId } from '@/lib/types';
 import { PratinjauBerkas, ikonJenis, jenisPratinjau, targetPratinjau, type TargetPratinjau } from '@/components/PratinjauBerkas';
 import { pasangPenjagaKeluar } from '@/lib/admin-guard';
 
@@ -28,8 +29,14 @@ interface HasilCari {
   cuplikan: string;
 }
 
-/** Panel admin: pencarian isi lintas arsip dan penyunting berkas situs Tiens. */
-export default function AdminPanel() {
+interface Props {
+  plan?: PlanId;
+  proExpiresAt?: string;
+  onActivatePro?: (lisensi: { code: string; exp: string; sub: string }) => void;
+}
+
+/** Panel admin: Pro pemilik, pencarian isi lintas arsip, dan penyunting berkas situs Tiens. */
+export default function AdminPanel({ plan = 'free', proExpiresAt = '', onActivatePro }: Props) {
   const [kata, setKata] = useState('');
   const [hasilArsip, setHasilArsip] = useState<HasilCari[]>([]);
   const [memuatArsip, setMemuatArsip] = useState(false);
@@ -50,6 +57,9 @@ export default function AdminPanel() {
   const [pesanTiens, setPesanTiens] = useState('');
   const [galatTiens, setGalatTiens] = useState('');
   const [konfirmasi, setKonfirmasi] = useState<KonfirmasiKeluar | null>(null);
+  const [mengaktifkanPro, setMengaktifkanPro] = useState(false);
+  const [pesanPro, setPesanPro] = useState('');
+  const [galatPro, setGalatPro] = useState('');
 
   // Berkas aktif dianggap berubah bila isi editor berbeda dari isi yang dimuat/simpan terakhir.
   const kotor = terbuka && Boolean(fileAktif) && isiFile !== asliFile;
@@ -276,6 +286,38 @@ export default function AdminPanel() {
     setKata('');
     setHasilArsip([]);
     setKonfirmasi(null);
+    setPesanPro('');
+    setGalatPro('');
+  };
+
+  const aktifkanProPemilik = async () => {
+    const k = kunci.trim();
+    if (!k || mengaktifkanPro) return;
+    setMengaktifkanPro(true);
+    setPesanPro('');
+    setGalatPro('');
+    try {
+      const res = await fetch('/api/admin/pro', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-tiens-admin-key': k },
+        body: JSON.stringify({ name: 'Pemilik SuperAI Studio', months: 120 }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        code?: string;
+        error?: string;
+        payload?: { sub?: string; exp?: string };
+      } | null;
+      if (!res.ok || !data?.ok || !data.code || !data.payload?.exp) {
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      onActivatePro?.({ code: data.code, exp: data.payload.exp, sub: data.payload.sub || 'Pemilik SuperAI Studio' });
+      setPesanPro(`Pro aktif untuk ${data.payload.sub || 'pemilik'} sampai ${data.payload.exp}. Kuota AI 500/hari dan ekspor Word/PDF sudah terbuka di perangkat ini.`);
+    } catch (e) {
+      setGalatPro((e as Error).message || 'Aktivasi Pro pemilik gagal.');
+    } finally {
+      setMengaktifkanPro(false);
+    }
   };
 
   const mintaTutupPanel = () => mintaKonfirmasi('tutup', tutupPanel);
@@ -316,7 +358,7 @@ export default function AdminPanel() {
           )}
         </div>
         <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
-          Ringkasan sistem, pencarian isi keempat arsip lampiran, dan penyunting semua berkas teks situs Tiens.
+          Khusus pemilik aplikasi: aktifkan paket Pro di perangkat ini, lihat ringkasan sistem, cari isi arsip, dan sunting berkas situs Tiens.
         </p>
       </header>
 
@@ -327,7 +369,7 @@ export default function AdminPanel() {
               <ShieldCheck className="h-4 w-4 text-amber-300" /> Kunci Admin Diperlukan
             </h3>
             <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
-              Masukkan kunci admin (TIENS_ADMIN_KEY) untuk membuka Panel Admin. Satu kunci ini dipakai untuk seluruh panel: pencarian arsip dan Admin Situs Tiens. Setelah gerbang lolos, daftar berkas situs Tiens langsung dimuat. Kunci tidak disimpan di perangkat.
+              Masukkan kunci admin (TIENS_ADMIN_KEY) milik server. Kunci yang sama membuka seluruh panel: paket Pro pemilik, pencarian arsip, dan Admin Situs Tiens. Kunci tidak disimpan di perangkat.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <input
@@ -381,6 +423,28 @@ export default function AdminPanel() {
             <Link href="/?tab=health" className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-zinc-300 hover:bg-white/10">Periksa &amp; Perbaiki</Link>
             <Link href="/?tab=settings" className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-zinc-300 hover:bg-white/10">Pengaturan</Link>
           </div>
+        </article>
+
+        <article className="glass rounded-2xl p-4" data-testid="admin-pro-pemilik">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+            <Crown className="h-4 w-4 text-amber-300" /> Paket Pro Pemilik
+          </h3>
+          <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
+            Tombol ini hanya untuk pemilik aplikasi yang sudah memasukkan kunci admin. Server menerbitkan lisensi Pro bertanda tangan, lalu menyimpannya di perangkat ini. Pengunjung lain tetap memakai paket Gratis sampai punya kode lisensi sendiri.
+          </p>
+          <p className="mt-2 text-xs text-zinc-300">
+            Status sekarang: {plan === 'pro' ? `Pro${proExpiresAt ? ` sampai ${proExpiresAt}` : ''}` : 'Gratis'}
+          </p>
+          <button
+            type="button"
+            onClick={() => void aktifkanProPemilik()}
+            disabled={mengaktifkanPro}
+            className="btn mt-3 !py-1.5 text-xs text-amber-100 hover:bg-amber-500/15 disabled:opacity-40"
+          >
+            {mengaktifkanPro ? 'Menerbitkan lisensi…' : plan === 'pro' ? 'Perpanjang Pro pemilik' : 'Aktifkan Pro untuk pemilik'}
+          </button>
+          {pesanPro && <p className="mt-2 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-100">{pesanPro}</p>}
+          {galatPro && <p role="alert" className="mt-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">{galatPro}</p>}
         </article>
 
         <article className="glass rounded-2xl p-4">

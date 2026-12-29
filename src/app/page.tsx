@@ -399,7 +399,13 @@ export default function Home() {
           {tab === 'app' && <AppStudio settings={settings} onQuota={setCooldownFor} {...seedProps} />}
           {tab === 'website' && <AppStudio settings={settings} onQuota={setCooldownFor} preset="website" {...seedProps} />}
           {tab === 'tiens' && <TiensStudio settings={settings} onQuota={setCooldownFor} />}
-          {tab === 'admin' && <AdminPanel />}
+          {tab === 'admin' && (
+            <AdminPanel
+              plan={settings.plan}
+              proExpiresAt={settings.proExpiresAt}
+              onActivatePro={(lisensi) => update({ plan: 'pro', proLicense: lisensi.code, proExpiresAt: lisensi.exp })}
+            />
+          )}
           {tab === 'coder' && <CoderAgent settings={settings} onQuota={setCooldownFor} {...seedProps} />}
           {tab === 'aicode' && <AiCodeStudio settings={settings} onQuota={setCooldownFor} {...seedProps} />}
           {tab === 'vibecoding' && <AiCodeStudio settings={settings} onQuota={setCooldownFor} {...seedProps} />}

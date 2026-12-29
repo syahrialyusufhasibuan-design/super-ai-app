@@ -131,6 +131,13 @@ function kirimBerkas(data: Uint8Array | Buffer, filePath: string) {
   });
 }
 
+/** Next.js menolak URL relatif pada redirect. Host permintaan dipakai agar localhost dan 127.0.0.1 tidak tertukar. */
+function alihkanKeIndex(req: Request, url: URL) {
+  const host = req.headers.get('host');
+  const dasar = host ? `${url.protocol}//${host}` : url.origin;
+  return NextResponse.redirect(new URL(`/api/tiens/index.html${url.search}`, dasar), 307);
+}
+
 export async function GET(req: Request, ctx: { params: Promise<{ path?: string[] }> }) {
   const url = new URL(req.url);
   const params = await ctx.params;
@@ -165,7 +172,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ path?: string[]
     // Tanpa nama berkas, alihkan ke index.html agar CSS, JS, dan aset relatif
     // (mis. style.css, presentasi.js, assets/videos/…) dilayani dari /api/tiens/.
     if (segments.length === 0) {
-      return NextResponse.redirect(new URL(`/api/tiens/index.html${url.search}`, url.origin), 307);
+      return alihkanKeIndex(req, url);
     }
 
     const filePath = segments.join('/');
@@ -219,7 +226,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ path?: string[]
   }
 
   if (segments.length === 0) {
-    return NextResponse.redirect(new URL(`/api/tiens/index.html${url.search}`, url.origin), 307);
+    return alihkanKeIndex(req, url);
   }
 
   const filePath = segments.join('/');

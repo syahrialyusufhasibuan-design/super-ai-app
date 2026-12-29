@@ -315,15 +315,22 @@ export default function Dashboard({ onNavigate, onQuickPrompt, providerLabel, st
           </section>
 
           <div className="rounded-2xl border border-white/5 bg-gradient-to-br from-[#0F141E] to-[#0B0E17] p-6">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-cyan-400/80">SuperAI Studio</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-cyan-400/80">Kegunaan SuperAI Studio</p>
             <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
-              Satu ruang kerja AI untuk{' '}
-              <span className="bg-gradient-to-r from-cyan-400 to-blue-400 bg-clip-text text-transparent">membuat apa saja</span>
+              Ruang kerja di komputer Anda untuk{' '}
+              <span className="bg-gradient-to-r from-cyan-400 to-blue-400 bg-clip-text text-transparent">menulis, membuat, dan membangun</span>
             </h1>
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-zinc-400">
-              {greeting ? `${greeting} ` : ''}Chat neural, pembangun aplikasi, agen koder, dan studio gambar / video / suara / dokumen — semuanya jalan
-              tanpa API key. Tulis maksudnya dengan bahasa sehari-hari, mesin yang mengerjakan.
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-400">
+              {greeting ? `${greeting} ` : ''}
+              Aplikasi ini dipakai untuk mengerjakan pekerjaan sehari-hari dengan AI, tanpa API key wajib.
+              Ketik maksud Anda dengan bahasa biasa, lalu studio yang cocok yang mengerjakan. Hasil surat, gambar, aplikasi, dan percakapan tersimpan di perangkat ini.
             </p>
+            <ul className="mt-4 grid gap-2 text-[12px] text-zinc-300 sm:grid-cols-2">
+              <li className="rounded-xl border border-white/5 bg-black/20 px-3 py-2"><span className="font-semibold text-white">Menulis.</span> Chat, surat, slide, catatan, PDF, dan laporan.</li>
+              <li className="rounded-xl border border-white/5 bg-black/20 px-3 py-2"><span className="font-semibold text-white">Membuat visual.</span> Gambar, foto, video, film, animasi, dan musik.</li>
+              <li className="rounded-xl border border-white/5 bg-black/20 px-3 py-2"><span className="font-semibold text-white">Membangun.</span> Aplikasi HTML, kode, situs, dan game yang bisa dicoba.</li>
+              <li className="rounded-xl border border-white/5 bg-black/20 px-3 py-2"><span className="font-semibold text-white">Mengelola.</span> Berkas, data, arsip, terjemahan, dan kuota AI.</li>
+            </ul>
           </div>
 
           <section aria-label="Pilihan paket" className="grid gap-3 sm:grid-cols-2">

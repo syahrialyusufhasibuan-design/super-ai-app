@@ -24,7 +24,7 @@ export const NAV: { id: Tab; label: string; icon: typeof Sparkles; hint: string 
   { id: 'bangunapp', label: 'Bangun Aplikasi', icon: Hammer, hint: 'Brief → aplikasi HTML satu berkas + pratinjau' },
   { id: 'website', label: 'Studio Website', icon: Globe, hint: 'Situs lengkap + pratinjau' },
   { id: 'tiens', label: 'Studio Website Tiens', icon: Globe, hint: 'Peluncur situs Tiens' },
-  { id: 'admin', label: 'Panel Admin', icon: ShieldCheck, hint: 'Pencarian arsip lintas studio & admin situs Tiens' },
+  { id: 'admin', label: 'Panel Admin', icon: ShieldCheck, hint: 'Pemilik: aktifkan Pro, cari arsip, sunting situs Tiens' },
   { id: 'coder', label: 'Qoder Agent', icon: Bot, hint: 'Akses penuh: baca-tulis-uji' },
   { id: 'aicode', label: 'Studio Kode AI', icon: Code, hint: 'Editor kode + asisten AI ala Cursor' },
   { id: 'reason', label: 'Reason Lab', icon: BrainCircuit, hint: 'Penalaran + verifier' },
