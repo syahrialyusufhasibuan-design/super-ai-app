@@ -1,42 +1,76 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { CircleStop, Loader2, MessageCircle, Send, Trash2 } from 'lucide-react';
+import { CircleStop, Loader2, MessageCircle, Plus, Send, Trash2 } from 'lucide-react';
 import { Markdown } from './Markdown';
 import { buildApiMessages, streamChat } from '@/lib/client';
 import { usePromptSeed } from '@/lib/hooks';
-import { clearStudioResult, loadStudioResult, saveStudioResult } from '@/lib/studio-save';
 import { uid } from '@/lib/store';
+import { useStudioSendResult } from '@/components/SendToServiceBar';
 import type { PromptSeed, Settings, UIMessage } from '@/lib/types';
 
 const STORE = 'chatai';
-const SARAN = [
-  'Jelaskan apa itu kecerdasan buatan dengan bahasa sehari-hari.',
-  'Buatkan rencana belajar 7 hari untuk pemula desain.',
-  'Tulis ringkasan singkat tentang manfaat berolahraga pagi.',
-];
-
+const STORE_KEY = 'superai.chatai.convs.v1';
 const SYSTEM = 'Kamu adalah asisten chat yang ramah, jelas, dan akurat. Jawab dalam bahasa Indonesia dengan Markdown singkat.';
 
-function muatPesan(): UIMessage[] {
-  const raw = loadStudioResult(STORE);
-  if (!raw) return [];
+interface ChatAiConv {
+  id: string;
+  title: string;
+  messages: UIMessage[];
+  updatedAt: number;
+}
+
+function muatKonv(): ChatAiConv[] {
   try {
-    const data = JSON.parse(raw) as unknown;
-    if (!Array.isArray(data)) return [];
-    return data.filter(
-      (m): m is UIMessage =>
-        Boolean(m) &&
-        (m.role === 'user' || m.role === 'assistant') &&
-        typeof m.content === 'string' &&
-        typeof m.id === 'string',
-    );
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr) && arr.length) {
+        return arr.filter((c) => c && typeof c.id === 'string' && Array.isArray(c.messages));
+      }
+    }
   } catch {
-    return [];
+    /* ignore */
+  }
+  // Migrasi format lama: satu daftar pesan di superai.studio-results.v1.
+  try {
+    const legacyRaw = localStorage.getItem('superai.studio-results.v1');
+    if (legacyRaw) {
+      const arr = JSON.parse(legacyRaw);
+      const entry = Array.isArray(arr) ? arr.find((r) => r?.studio === STORE && typeof r?.data === 'string') : null;
+      if (entry) {
+        const msgs = JSON.parse(entry.data);
+        if (Array.isArray(msgs) && msgs.length) {
+          const conv: ChatAiConv = { id: uid(), title: judulDariPesan(msgs), messages: msgs, updatedAt: Date.now() };
+          localStorage.setItem(STORE_KEY, JSON.stringify([conv]));
+          return [conv];
+        }
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
+
+function simpanKonv(list: ChatAiConv[]) {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(list));
+  } catch {
+    /* ignore */
   }
 }
 
-/** Chat AI: obrolan ringkas dengan AI memakai rantai penyedia aplikasi; riwayat tersimpan di perangkat. */
+function judulDariPesan(msgs: UIMessage[]): string {
+  const first = msgs.find((m) => m.role === 'user');
+  const teks = (first?.content ?? '').trim();
+  return teks ? teks.slice(0, 40) : 'Obrolan baru';
+}
+
+function convBaru(): ChatAiConv {
+  return { id: uid(), title: 'Obrolan baru', messages: [], updatedAt: Date.now() };
+}
+
 export default function ChatAiStudio({
   settings,
   onQuota,
@@ -50,7 +84,27 @@ export default function ChatAiStudio({
   seed?: PromptSeed | null;
   onSeedApplied?: () => void;
 }) {
-  const [pesan, setPesan] = useState<UIMessage[]>(() => muatPesan());
+  const [konvList, setKonvList] = useState<ChatAiConv[]>(() => {
+    const loaded = muatKonv();
+    if (loaded.length) return loaded;
+    const c = convBaru();
+    simpanKonv([c]);
+    return [c];
+  });
+  const [activeId, setActiveId] = useState<string>(() => {
+    const loaded = muatKonv();
+    return loaded.length ? loaded[0].id : '';
+  });
+  // pastikan activeId valid
+  useEffect(() => {
+    if (!konvList.some((c) => c.id === activeId) && konvList.length) {
+      setActiveId(konvList[0].id);
+    }
+  }, [konvList, activeId]);
+
+  const active = konvList.find((c) => c.id === activeId) ?? konvList[0];
+  const pesan = active?.messages ?? [];
+
   const [draft, setDraft] = useState('');
   const [stream, setStream] = useState('');
   const [busy, setBusy] = useState(false);
@@ -61,23 +115,39 @@ export default function ChatAiStudio({
 
   usePromptSeed(seed, (text) => setDraft(text), onSeedApplied);
 
+  // simpan setiap perubahan
   useEffect(() => {
-    if (pesan.length) saveStudioResult(STORE, JSON.stringify(pesan));
-    else clearStudioResult(STORE);
-  }, [pesan]);
+    simpanKonv(konvList);
+  }, [konvList]);
 
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [pesan.length, stream, error]);
+  }, [pesan.length, stream, error, activeId]);
+
+  // Daftarkan hasil terakhir agar bisa dikirim ke studio lain.
+  const lastAssistant = [...pesan].reverse().find((m) => m.role === 'assistant')?.content ?? '';
+  const transcript = pesan.map((m) => `${m.role === 'user' ? 'Pengguna' : 'AI'}: ${m.content}`).join('\n\n');
+  useStudioSendResult({
+    studio: 'chatai',
+    title: active?.title || 'Chat AI',
+    content: lastAssistant || transcript,
+  });
 
   const kirim = async (teks?: string) => {
     const isi = (teks ?? draft).trim();
-    if (!isi || busy) return;
+    if (!isi || busy || !active) return;
     setError('');
     const userMsg: UIMessage = { id: uid(), role: 'user', content: isi, mode: 'chat', ts: Date.now() };
     const riwayat = [...pesan, userMsg];
-    setPesan(riwayat);
+    // update title on first message
+    setKonvList((prev) =>
+      prev.map((c) =>
+        c.id === activeId
+          ? { ...c, messages: riwayat, updatedAt: Date.now(), title: c.messages.length === 0 ? judulDariPesan(riwayat) : c.title }
+          : c,
+      ),
+    );
     setDraft('');
     setBusy(true);
     setStream('');
@@ -112,7 +182,9 @@ export default function ChatAiStudio({
               ts: Date.now(),
               provider: namaPenyedia || undefined,
             };
-            setPesan((prev) => [...prev, balasan]);
+            setKonvList((prev) =>
+              prev.map((c) => (c.id === activeId ? { ...c, messages: [...riwayat, balasan], updatedAt: Date.now() } : c)),
+            );
             setStream('');
             setBusy(false);
           },
@@ -135,7 +207,13 @@ export default function ChatAiStudio({
   const hentikan = () => {
     abortRef.current?.abort();
     if (stream) {
-      setPesan((prev) => [...prev, { id: uid(), role: 'assistant', content: `${stream}\n\n_(dihentikan pengguna)_`, mode: 'chat', ts: Date.now() }]);
+      setKonvList((prev) =>
+        prev.map((c) =>
+          c.id === activeId
+            ? { ...c, messages: [...pesan, { id: uid(), role: 'assistant', content: `${stream}\n\n_(dihentikan pengguna)_`, mode: 'chat', ts: Date.now() }], updatedAt: Date.now() }
+            : c,
+        ),
+      );
     }
     setStream('');
     setBusy(false);
@@ -143,11 +221,25 @@ export default function ChatAiStudio({
 
   const baru = () => {
     if (busy) return;
-    setPesan([]);
+    const c = convBaru();
+    setKonvList((prev) => [c, ...prev]);
+    setActiveId(c.id);
     setDraft('');
     setStream('');
     setError('');
-    clearStudioResult(STORE);
+  };
+
+  const hapus = (id: string) => {
+    setKonvList((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      if (next.length === 0) {
+        const c = convBaru();
+        setActiveId(c.id);
+        return [c];
+      }
+      if (activeId === id) setActiveId(next[0].id);
+      return next;
+    });
   };
 
   return (
@@ -159,93 +251,121 @@ export default function ChatAiStudio({
         <span className="text-[11px] text-zinc-500">
           {provider ? `Penyedia: ${provider}` : 'Obrolan cepat · riwayat tersimpan di perangkat'}
         </span>
-        <button onClick={baru} disabled={busy || (!pesan.length && !stream && !draft)} className="btn btn-ghost ml-auto !py-1.5 text-xs disabled:opacity-40">
-          <Trash2 className="h-3.5 w-3.5" /> Chat baru
+        <button onClick={baru} disabled={busy} className="btn btn-ghost ml-auto !py-1.5 text-xs disabled:opacity-40">
+          <Plus className="h-3.5 w-3.5" /> Obrolan baru
         </button>
       </header>
 
-      <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
-        {!pesan.length && !stream && (
-          <div className="mx-auto mt-6 max-w-xl text-center">
-            <MessageCircle className="mx-auto h-8 w-8 text-emerald-300" />
-            <p className="mt-3 text-sm text-zinc-300">Mulai obrolan dengan menulis pertanyaan di bawah, atau pakai saran ini.</p>
-            <div className="mt-4 grid gap-2 text-left">
-              {SARAN.map((s) => (
+      <div className="flex min-h-0 flex-1">
+        {/* Daftar percakapan */}
+        <aside className="w-56 shrink-0 border-r border-white/5 overflow-y-auto p-2">
+          <ul className="space-y-1">
+            {konvList.map((c) => (
+              <li key={c.id}>
                 <button
-                  key={s}
-                  type="button"
-                  onClick={() => setDraft(s)}
-                  className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-left text-xs text-zinc-300 hover:border-emerald-500/30 hover:bg-emerald-500/10"
+                  onClick={() => setActiveId(c.id)}
+                  className={`w-full truncate rounded-lg px-3 py-2 text-left text-xs ${c.id === activeId ? 'bg-emerald-500/15 text-emerald-200' : 'text-zinc-300 hover:bg-white/5'}`}
+                  title={c.title}
                 >
-                  {s}
+                  {c.title}
                 </button>
-              ))}
-            </div>
+                {konvList.length > 1 && (
+                  <button
+                    onClick={() => hapus(c.id)}
+                    className="ml-1 text-[10px] text-zinc-500 hover:text-rose-300"
+                    aria-label={`Hapus ${c.title}`}
+                  >
+                    ×
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </aside>
+
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
+            {!pesan.length && !stream && (
+              <div className="mx-auto mt-6 max-w-xl text-center">
+                <MessageCircle className="mx-auto h-8 w-8 text-emerald-300" />
+                <p className="mt-3 text-sm text-zinc-300">Mulai obrolan dengan menulis pertanyaan di bawah, atau pakai saran ini.</p>
+                <div className="mt-4 grid gap-2 text-left">
+                  {['Jelaskan apa itu kecerdasan buatan dengan bahasa sehari-hari.', 'Buatkan rencana belajar 7 hari untuk pemula desain.', 'Tulis ringkasan singkat tentang manfaat berolahraga pagi.'].map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setDraft(s)}
+                      className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-left text-xs text-zinc-300 hover:border-emerald-500/30 hover:bg-emerald-500/10"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {pesan.map((m) => (
+              <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <div
+                  className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${m.role === 'user' ? 'bg-indigo-600/80 text-white' : 'glass text-zinc-200'}`}
+                >
+                  {m.role === 'assistant' ? <Markdown text={m.content} /> : <p className="whitespace-pre-wrap break-words">{m.content}</p>}
+                </div>
+              </div>
+            ))}
+
+            {stream && (
+              <div className="flex justify-start">
+                <div className="glass max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed text-zinc-200">
+                  <Markdown text={stream} />
+                </div>
+              </div>
+            )}
+
+            {busy && !stream && (
+              <p className="flex items-center gap-2 text-xs text-zinc-400">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Menunggu jawaban…
+              </p>
+            )}
           </div>
-        )}
 
-        {pesan.map((m) => (
-          <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div
-              className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-                m.role === 'user' ? 'bg-indigo-600/80 text-white' : 'glass text-zinc-200'
-              }`}
-            >
-              {m.role === 'assistant' ? <Markdown text={m.content} /> : <p className="whitespace-pre-wrap break-words">{m.content}</p>}
-            </div>
-          </div>
-        ))}
-
-        {stream && (
-          <div className="flex justify-start">
-            <div className="glass max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed text-zinc-200">
-              <Markdown text={stream} />
-            </div>
-          </div>
-        )}
-
-        {busy && !stream && (
-          <p className="flex items-center gap-2 text-xs text-zinc-400">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Menunggu jawaban…
-          </p>
-        )}
-      </div>
-
-      {error && (
-        <p role="alert" className="mx-5 mb-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">
-          {error}
-        </p>
-      )}
-
-      <div className="border-t border-white/5 p-3">
-        <div className="flex items-end gap-2">
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void kirim();
-              }
-            }}
-            rows={2}
-            placeholder="Tulis pesan untuk Chat AI… (Enter untuk kirim, Shift+Enter baris baru)"
-            aria-label="Tulis pesan Chat AI"
-            className="input min-h-[52px] flex-1 resize-none text-sm leading-relaxed"
-          />
-          {busy ? (
-            <button onClick={hentikan} className="btn btn-ghost !py-2 text-xs text-rose-300">
-              <CircleStop className="h-4 w-4" /> Hentikan
-            </button>
-          ) : (
-            <button onClick={() => void kirim()} disabled={!draft.trim()} className="btn btn-primary !py-2 text-xs disabled:opacity-40">
-              <Send className="h-4 w-4" /> Kirim
-            </button>
+          {error && (
+            <p role="alert" className="mx-5 mb-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">
+              {error}
+            </p>
           )}
+
+          <div className="border-t border-white/5 p-3">
+            <div className="flex items-end gap-2">
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void kirim();
+                  }
+                }}
+                rows={2}
+                placeholder="Tulis pesan untuk Chat AI… (Enter untuk kirim, Shift+Enter baris baru)"
+                aria-label="Tulis pesan Chat AI"
+                className="input min-h-[52px] flex-1 resize-none text-sm leading-relaxed"
+              />
+              {busy ? (
+                <button onClick={hentikan} className="btn btn-ghost !py-2 text-xs text-rose-300">
+                  <CircleStop className="h-4 w-4" /> Hentikan
+                </button>
+              ) : (
+                <button onClick={() => void kirim()} disabled={!draft.trim()} className="btn btn-primary !py-2 text-xs disabled:opacity-40">
+                  <Send className="h-4 w-4" /> Kirim
+                </button>
+              )}
+            </div>
+            <p className="mt-1.5 text-[10px] text-zinc-600">
+              Chat AI memakai penyedia AI di Pengaturan. Tanpa kunci, aplikasi memakai penyedia gratis yang tersedia.
+            </p>
+          </div>
         </div>
-        <p className="mt-1.5 text-[10px] text-zinc-600">
-          Chat AI memakai penyedia AI di Pengaturan. Tanpa kunci, aplikasi memakai penyedia gratis yang tersedia.
-        </p>
       </div>
     </section>
   );

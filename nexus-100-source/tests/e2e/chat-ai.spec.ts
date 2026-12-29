@@ -32,12 +32,12 @@ test('Chat AI: kirim pesan, terima balasan tiruan, dan riwayat bertahan setelah 
   await kotak.fill(pesan);
   await page.getByRole('button', { name: 'Kirim' }).click();
 
-  await expect(page.getByText(pesan)).toBeVisible();
+  await expect(page.getByRole('paragraph').filter({ hasText: pesan })).toBeVisible();
   await expect(page.getByText(JAWABAN)).toBeVisible();
 
   // Riwayat bertahan setelah muat ulang halaman.
   await page.reload({ waitUntil: 'networkidle' });
-  await expect(page.getByText(pesan)).toBeVisible();
+  await expect(page.getByRole('paragraph').filter({ hasText: pesan })).toBeVisible();
   await expect(page.getByText(JAWABAN)).toBeVisible();
 
   expect(errors).toEqual([]);
