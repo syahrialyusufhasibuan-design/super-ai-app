@@ -267,6 +267,17 @@ Tombol **Publikasikan** ada di samping **Unduh PWA** di **Studio Aplikasi** dan 
 - **Publikasi ulang:** ID situs disimpan di proyek, jadi menekan Publikasikan lagi setelah aplikasi diubah memperbarui alamat yang sama. `sw.js` memuat sidik isi HTML (`// build <hash>` dan nama cache), sehingga browser mendeteksi service worker baru dan menampilkan "Pembaruan tersedia".
 - **Tanpa token:** tombol tetap ada, tetapi server menjawab 400 dengan pesan cara mengisi token; **Unduh PWA** manual tetap bisa dipakai seperti sebelumnya. Aplikasi yang sudah tayang di Netlify tidak dihapus oleh aplikasi ini — kelola di dasbor Netlify.
 
+## Aktifkan Pro untuk pemilik (Panel Admin)
+
+Pemilik aplikasi dapat mengaktifkan paket Pro di perangkatnya sendiri lewat Panel Admin:
+
+1. Buka berkas `.env.local` di folder proyek, tambahkan baris `TIENS_ADMIN_KEY=kunci-rahasia-anda` dengan nilai acak yang Anda buat sendiri, lalu simpan dan jalankan ulang server (`npm run dev`).
+2. Buka tab **Panel Admin** di aplikasi.
+3. Masukkan kunci yang sama di kolom "Kunci admin (TIENS_ADMIN_KEY)" lalu tekan "Buka Panel Admin". Kunci tidak disimpan di perangkat.
+4. Tekan tombol "Aktifkan Pro untuk pemilik" (atau "Perpanjang Pro pemilik"). Server menerbitkan lisensi Pro bertanda tangan dan menyimpannya di perangkat ini.
+
+Pengunjung lain tetap memakai paket Gratis sampai punya kode lisensi sendiri. Kunci admin bersifat privat: `.env.local` tidak ikut tersimpan di Git.
+
 ## Pengujian otomatis
 
 - `npm run check` menjalankan typecheck, lint, `test:node`, `check:nexus`, dan `test:e2e:core` (Playwright project `chromium`).
