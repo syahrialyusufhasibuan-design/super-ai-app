@@ -1,0 +1,10 @@
+# Dependensi dan hasil build
+node_modules/
+.next/
+*.tsbuildinfo
+
+# Berkas lingkungan lokal
+.env.local
+
+# Arsip zip
+*.zip

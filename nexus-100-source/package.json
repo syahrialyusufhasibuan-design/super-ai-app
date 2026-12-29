@@ -1,0 +1,55 @@
+{
+  "name": "super-ai-app",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "launch": "node scripts/launch.mjs",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run lint && npm run test:node && npm run test:e2e:core",
+    "check:parsers": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-parsers.mjs",
+    "siapkan:tiens": "node scripts/siapkan-tiens.mjs",
+    "lisensi": "node --env-file-if-exists=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/buat-lisensi.mjs",
+    "test:connections": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/connections-send.test.mjs",
+    "test:node": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/studio-wiring.test.mjs tests/tab-wiring.test.mjs tests/dakwah-studio.test.mjs tests/studio-preset.test.mjs tests/connections-send.test.mjs tests/karyawan.test.mjs tests/ai-studios.test.mjs tests/whatsappadmin-studio.test.mjs tests/letter-studio.test.mjs tests/side-chat.test.mjs tests/iframe-sandbox.test.mjs tests/office-doc.test.mjs tests/pdf-logo.test.mjs tests/studio-export.test.mjs tests/siapkan-tiens.test.mjs tests/tiens-subfolder.test.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:core": "playwright test tests/e2e/letter-studio.spec.ts tests/e2e/side-chat.spec.ts tests/e2e/tiens-editor.spec.ts tests/e2e/arsip-lampiran.spec.ts tests/e2e/tiens-url.spec.ts tests/e2e/admin-panel.spec.ts --project=chromium",
+    "test:e2e:install": "playwright install chromium",
+    "test:e2e:ci": "npm run test:e2e:install && npm run test:e2e"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "ffmpeg-static": "^5.3.0",
+    "jszip": "^3.10.2",
+    "lucide-react": "^0.460.0",
+    "mysql2": "^3.27.0",
+    "next": "16.4.6",
+    "pdf-lib": "^1.17.1",
+    "pdf2json": "^4.1.2",
+    "pptxgenjs": "^3.12.0",
+    "qrcode-generator": "^2.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^20",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.4.6",
+    "postcss": "^8",
+    "tailwindcss": "^3.4.1",
+    "typescript": "^5"
+  },
+  "overrides": {
+    "image-size": "2.2.0",
+    "zod": "4.6.6"
+  }
+}

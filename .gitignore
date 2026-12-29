@@ -1,0 +1,27 @@
+# Situs Tiens lokal (isi besar; diunduh terpisah)
+/tiens-website/
+/tiens-website.zip
+/tiens-website 1.zip
+
+# Data lokal studio arsip dan berkas besar di folder induk
+/Qoder/
+/Gameku_Retro_SNES/
+/tekken-3-recompiled-2-1/
+/cdocx/
+/pwa-host/
+
+# Dependency, hasil build, dan cache
+/node_modules/
+/nexus-100-source/node_modules/
+/.next/
+/.next.log
+/.superai-cache/
+/.repair/
+/test-results/
+/tsconfig.tsbuildinfo
+/nexus-100-source/tsconfig.tsbuildinfo
+
+# Rahasia lokal
+/.env
+/.env.local
+/.env.*.local
