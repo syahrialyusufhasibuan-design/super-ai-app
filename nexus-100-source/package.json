@@ -19,7 +19,8 @@
     "test:e2e:core": "playwright test tests/e2e/letter-studio.spec.ts tests/e2e/side-chat.spec.ts tests/e2e/tiens-editor.spec.ts tests/e2e/arsip-lampiran.spec.ts tests/e2e/tiens-url.spec.ts tests/e2e/admin-panel.spec.ts tests/e2e/creative-studio.spec.ts tests/e2e/tool-manager.spec.ts tests/e2e/whatsappadmin-studio.spec.ts tests/e2e/catalog-filter-macam-mesin.spec.ts tests/e2e/catalog-pagination-jump.spec.ts tests/e2e/catalog-pagination.spec.ts tests/e2e/attach-save-notice.spec.ts tests/e2e/export-download.spec.ts tests/e2e/hapus-hasil.spec.ts tests/e2e/settings-drive.spec.ts tests/e2e/sidebar-studio-search.spec.ts tests/e2e/studio-smoke.spec.ts --project=chromium",
     "test:e2e:install": "playwright install chromium",
     "test:e2e:admin": "node scripts/uji-admin-e2e.mjs",
-    "test:e2e:ci": "npm run test:e2e:install && npm run test:e2e"
+    "test:e2e:ci": "npm run test:e2e:install && npm run test:e2e",
+    "test:e2e:video-trim": "playwright test tests/e2e/video-trim-browsers.spec.ts --project=chrome --project=msedge"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

@@ -21,7 +21,8 @@
     "test:e2e:install": "playwright install chromium",
     "test:e2e:admin": "node scripts/uji-admin-e2e.mjs",
     "test:e2e:ci": "npm run test:e2e:install && npm run test:e2e",
-    "check:release": "node scripts/check-release.mjs"
+    "check:release": "node scripts/check-release.mjs",
+    "test:e2e:video-trim": "playwright test tests/e2e/video-trim-browsers.spec.ts --project=chrome --project=msedge"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

@@ -259,6 +259,13 @@ Tombol **Publikasikan** ada di samping **Unduh PWA** di **Studio Aplikasi** dan 
 - **Publikasi ulang:** ID situs disimpan di proyek, jadi menekan Publikasikan lagi setelah aplikasi diubah memperbarui alamat yang sama. `sw.js` memuat sidik isi HTML (`// build <hash>` dan nama cache), sehingga browser mendeteksi service worker baru dan menampilkan "Pembaruan tersedia".
 - **Tanpa token:** tombol tetap ada, tetapi server menjawab 400 dengan pesan cara mengisi token; **Unduh PWA** manual tetap bisa dipakai seperti sebelumnya. Aplikasi yang sudah tayang di Netlify tidak dihapus oleh aplikasi ini — kelola di dasbor Netlify.
 
+## Pengujian otomatis
+
+- `npm run check` menjalankan typecheck, lint, `test:node`, `check:nexus`, dan `test:e2e:core` (Playwright project `chromium`).
+- `test:e2e:core` sengaja tidak memuat `tests/e2e/video-trim-browsers.spec.ts`. Spec itu menguji pemotongan/ekspor video pada mesin browser asli (Chrome/Edge) dan bergantung pada codec MediaRecorder yang berbeda per browser; Playwright hanya mendaftarkan project `chrome`/`msedge` bila executable-nya ada, dan spec ini cocok dengan project itu, bukan `chromium`.
+- Jalankan spec itu dengan `npm run test:e2e:video-trim` (setara `npx playwright test tests/e2e/video-trim-browsers.spec.ts --project=chrome --project=msedge`), atau `npx playwright test --project=chrome` / `--project=msedge` untuk seluruh set browser tersebut. Butuh Chrome/Edge terpasang; bila tidak ada, project-nya tidak terdaftar.
+- `npm run test:e2e:admin` menjalankan `admin-panel.spec.ts` melalui `scripts/uji-admin-e2e.mjs` (server sementara + kunci admin), terpisah dari core.
+
 ## Privasi & batas
 
 - Riwayat, pengaturan, galeri, aturan/rencana Coder Agent, dan checkpoint inkremental hanya tersimpan di perangkat (localStorage); tidak ada akun atau database.
