@@ -3,7 +3,17 @@ import { laporkanGagalSimpan } from './store';
 
 const STORE = 'superai.studio-results.v1';
 const INPUT_STORE = 'superai.studio-inputs.v1';
+const HISTORY_STORE = 'superai.studio-results.history.v1';
 export const PRESET_MAX_BYTES = 256 * 1024;
+export const MAX_VERSIONS_PER_STUDIO = 10;
+export const MAX_VERSION_BYTES = 250_000;
+export const MAX_HISTORY_BYTES = 1_500_000;
+
+/** Satu versi hasil studio yang pernah tersimpan (sebelum ditimpa). */
+export interface StudioVersion {
+  at: number;
+  data: string;
+}
 
 export interface StudioResult {
   /** tab/key studio, mis. 'klipper' */
@@ -37,6 +47,135 @@ function writeStore(list: StudioResult[]): void {
   } catch (e) {
     laporkanGagalSimpan('Hasil studio', e);
   }
+}
+
+/** Beri tahu UI (bilah riwayat versi) bahwa hasil studio berubah. */
+function beritahuHasil(studio: string): void {
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('superai:studio-result', { detail: { studio } }));
+    }
+  } catch {
+    /* abaikan */
+  }
+}
+
+function readHistory(): Record<string, StudioVersion[]> {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORE);
+    if (!raw) return {};
+    const data = JSON.parse(raw) as unknown;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
+    const out: Record<string, StudioVersion[]> = {};
+    for (const [studio, list] of Object.entries(data as Record<string, unknown>)) {
+      if (!Array.isArray(list)) continue;
+      const clean = list
+        .filter((v): v is StudioVersion => Boolean(v) && typeof v.data === 'string' && typeof v.at === 'number')
+        .slice(0, MAX_VERSIONS_PER_STUDIO);
+      if (clean.length) out[studio] = clean;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Tulis riwayat; buang versi tertua lintas studio bila melebihi batas ukuran. */
+function writeHistory(map: Record<string, StudioVersion[]>): void {
+  const clean: Record<string, StudioVersion[]> = {};
+  for (const [studio, list] of Object.entries(map)) {
+    const seen = new Set<string>();
+    const keep = list
+      .filter((v) => {
+        if (!v || typeof v.data !== 'string' || v.data.length > MAX_VERSION_BYTES || seen.has(v.data)) return false;
+        seen.add(v.data);
+        return true;
+      })
+      .slice(0, MAX_VERSIONS_PER_STUDIO);
+    if (keep.length) clean[studio] = keep;
+  }
+  for (;;) {
+    let total = 0;
+    for (const list of Object.values(clean)) for (const v of list) total += v.data.length;
+    if (total <= MAX_HISTORY_BYTES) break;
+    // Buang satu versi tertua (at paling kecil) di seluruh studio.
+    let oldestStudio = '';
+    let oldestIndex = -1;
+    let oldestAt = Number.POSITIVE_INFINITY;
+    for (const [studio, list] of Object.entries(clean)) {
+      for (let i = 0; i < list.length; i += 1) {
+        if (list[i].at < oldestAt) {
+          oldestAt = list[i].at;
+          oldestStudio = studio;
+          oldestIndex = i;
+        }
+      }
+    }
+    if (oldestIndex < 0) break;
+    clean[oldestStudio].splice(oldestIndex, 1);
+    if (!clean[oldestStudio].length) delete clean[oldestStudio];
+  }
+  try {
+    if (Object.keys(clean).length) localStorage.setItem(HISTORY_STORE, JSON.stringify(clean));
+    else localStorage.removeItem(HISTORY_STORE);
+  } catch {
+    /* penyimpanan penuh — riwayat lama tidak ditulis, hasil utama tetap aman */
+  }
+}
+
+function simpanVersiSebelumnya(studio: string, data: string, at: number): void {
+  if (!data || data.length > MAX_VERSION_BYTES) return;
+  const map = readHistory();
+  const list = map[studio] ?? [];
+  if (list[0]?.data === data) return;
+  map[studio] = [{ at: at || Date.now(), data }, ...list.filter((v) => v.data !== data)].slice(0, MAX_VERSIONS_PER_STUDIO);
+  writeHistory(map);
+}
+
+/** Riwayat versi hasil studio (terbaru dulu) yang tersimpan di perangkat. */
+export function loadStudioHistory(studio: string): StudioVersion[] {
+  return readHistory()[studio] ?? [];
+}
+
+/**
+ * Kembalikan hasil ke versi sebelumnya (undo antar-sesi). Versi yang dipulihkan
+ * dihapus dari riwayat, jadi undo berulang terus mundur ke versi yang lebih lama.
+ * Mengembalikan data yang dipulihkan, atau null bila riwayat kosong.
+ */
+export function undoStudioResult(studio: string): string | null {
+  const map = readHistory();
+  const list = map[studio] ?? [];
+  const prev = list[0];
+  if (!prev) return null;
+  const nextList = list.slice(1);
+  if (nextList.length) map[studio] = nextList;
+  else delete map[studio];
+  writeHistory(map);
+  writeStore(readStore().filter((r) => r.studio !== studio).concat({ studio, data: prev.data, at: Date.now() }));
+  beritahuHasil(studio);
+  return prev.data;
+}
+
+/**
+ * Pulihkan versi tertentu (indeks pada daftar riwayat). Hasil saat ini ikut dicatat
+ * ke riwayat agar pemulihan bisa dibatalkan. Mengembalikan data, atau null bila gagal.
+ */
+export function restoreStudioVersion(studio: string, index: number): string | null {
+  const map = readHistory();
+  const list = map[studio] ?? [];
+  const target = list[index];
+  if (!target) return null;
+  const current = readStore().find((r) => r.studio === studio);
+  const nextList = list.filter((_, i) => i !== index);
+  if (current && current.data && current.data !== target.data && current.data.length <= MAX_VERSION_BYTES) {
+    nextList.unshift({ at: current.at || Date.now(), data: current.data });
+  }
+  if (nextList.length) map[studio] = nextList;
+  else delete map[studio];
+  writeHistory(map);
+  writeStore(readStore().filter((r) => r.studio !== studio).concat({ studio, data: target.data, at: Date.now() }));
+  beritahuHasil(studio);
+  return target.data;
 }
 
 function readInputStore(): StudioInputs[] {
@@ -74,6 +213,7 @@ export function hapusHasilLamaSimpanan(): number {
   try {
     const list = readStore();
     localStorage.removeItem(STORE);
+    localStorage.removeItem(HISTORY_STORE);
     return list.length;
   } catch {
     return 0;
@@ -87,14 +227,18 @@ export function loadStudioResult(studio: string): string | null {
 }
 
 export function saveStudioResult(studio: string, data: string): void {
-  const list = readStore()
-    .filter((r) => r.studio !== studio)
-    .concat({ studio, data, at: Date.now() });
-  writeStore(list);
+  const list = readStore();
+  const existing = list.find((r) => r.studio === studio);
+  const next = list.filter((r) => r.studio !== studio).concat({ studio, data, at: Date.now() });
+  writeStore(next);
+  // Simpan versi lama ke riwayat setiap kali isi hasil berubah (bukan sekadar disimpan ulang).
+  if (existing && existing.data !== data) simpanVersiSebelumnya(studio, existing.data, existing.at);
+  beritahuHasil(studio);
 }
 
 export function clearStudioResult(studio: string): void {
   writeStore(readStore().filter((r) => r.studio !== studio));
+  beritahuHasil(studio);
 }
 
 /** Nilai input studio yang tersimpan di perangkat (kosong bila belum ada). */

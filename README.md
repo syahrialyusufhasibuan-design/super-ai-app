@@ -136,6 +136,7 @@ Modul menyimpan laporan terakhir per profil, menampilkan skor kesehatan dan wakt
 
 ## Panel & studio khusus
 
+- **Riwayat versi hasil studio**: setiap kali hasil studio yang tersimpan ditimpa, versi lama dicatat (maks. 10 versi per studio; data sangat besar dilewati). Bilah di bawah studio aktif menyediakan tombol "Batalkan perubahan terakhir" dan "Lihat riwayat versi" untuk memulihkan versi lama. Riwayat disimpan di perangkat sehingga undo tetap tersedia setelah aplikasi ditutup dan dibuka lagi.
 - **Pencarian Global** (tab `globalsearch`, juga muncul di Ctrl+K): mencari teks di nama semua studio dan hasil tersimpan di perangkat (hasil studio, Chat AI, catatan, laporan, aplikasi, surat, slide, dan lainnya). Pencarian berjalan lokal; klik hasil untuk membuka studio terkait.
 - **Panel Admin** (tab `admin`, butuh kunci admin): aktivasi Pro manual, pencarian lintas arsip (teks dan PDF dengan pratinjau), serta membaca/menyunting berkas situs Tiens dari folder atau arsip zip. Gerbang kunci admin; perubahan belum disimpan memicu konfirmasi sebelum pindah tab atau menutup panel.
 - **Studio Creative** (tab `creative`, tanpa kunci): pembuat ide kreatif lokal dan deterministik — paket lengkap, konsep kampanye, nama merek, tagline, ide konten, dan moodboard (palet warna, tipografi, kata suasana). Brief yang sama memberi hasil yang sama; tanpa kuota API.

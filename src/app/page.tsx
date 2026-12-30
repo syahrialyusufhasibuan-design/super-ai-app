@@ -67,6 +67,7 @@ const StartupHealthBanner = dynamic(() => import('@/components/StartupHealthBann
 const CommandPalette = dynamic(() => import('@/components/CommandPalette'), { ssr: false });
 import { WorkspaceAttachmentProvider, AttachmentScopeProvider } from '@/components/WorkspaceAttachments';
 import { StudioSendBar, StudioSendProvider } from '@/components/SendToServiceBar';
+import StudioHistoryBar from '@/components/StudioHistoryBar';
 import { StudioUndoProvider } from '@/lib/studio-undo';
 import { WorkspaceExit, WorkspaceNav } from '@/components/WorkspaceNav';
 import { routePrompt } from '@/lib/router';
@@ -92,6 +93,7 @@ export default function Home() {
   const [konfirmasiHapusLama, setKonfirmasiHapusLama] = useState(false);
   const [jumlahHasil, setJumlahHasil] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [studioRevision, setStudioRevision] = useState(0);
   const [sideChatOpen, setSideChatOpen] = useState(false);
   const { profileId, switchProfile } = useActiveProfile();
   const { settings, update, ready } = useSettings(profileId);
@@ -338,7 +340,7 @@ export default function Home() {
           </>
         )}
 
-        <div className="min-h-0 flex-1">
+        <div className="min-h-0 flex-1" key={`${tab}-${studioRevision}`}>
           {tab === 'home' && (
             <Dashboard
               onNavigate={gantiTab}
@@ -531,6 +533,7 @@ export default function Home() {
           {tab === 'notes' && <NoteStudio {...seedProps} />}
           {tab === 'settings' && <SettingsPanel settings={settings} onUpdate={update} profileId={profileId} onProfileChange={switchProfile} />}
         </div>
+        <StudioHistoryBar studio={tab} onRestored={() => setStudioRevision((n) => n + 1)} />
         <StudioSendBar />
       </main>
 
