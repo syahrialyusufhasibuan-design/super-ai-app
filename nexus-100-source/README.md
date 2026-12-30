@@ -1,6 +1,10 @@
 # SuperAI Studio
 
-AI workspace serba bisa yang **jalan tanpa API key dan tanpa biaya**. Semua fitur utama memakai beberapa layanan gratis sekaligus (Pollinations, OVH Kepler publik, LLM7 turbo untuk teks; Pollinations untuk gambar; endpoint TTS dan Whisper publik tanpa kunci; mesin pencari tanpa kunci; Web Speech API di browser), sementara penyedia berkunci opsional hanya pelengkap.
+AI workspace serba bisa yang **jalan tanpa API key dan tanpa biaya**.
+
+**Untuk apa aplikasi ini?** SuperAI Studio adalah satu ruang kerja di perangkat untuk mengerjakan pekerjaan sehari-hari dengan AI: **menulis** (chat, surat, catatan, laporan, naskah), **membuat visual** (gambar, foto, video, film, animasi, musik), **membangun** (aplikasi HTML, kode, situs, game), dan **mengelola** (dokumen, PDF, berkas, data, arsip). Pemakaian normal cukup lewat **Satu Studio**: tulis permintaan apa saja dengan bahasa biasa, lalu Satu Studio mengerjakan tugas teks, kode, dan dokumen langsung, dan membuka studio khusus untuk gambar, video, audio, berkas, atau database dengan permintaan sudah terisi.
+
+Semua fitur utama memakai beberapa layanan gratis sekaligus (Pollinations, OVH Kepler publik, LLM7 turbo untuk teks; Pollinations untuk gambar; endpoint TTS dan Whisper publik tanpa kunci; mesin pencari tanpa kunci; Web Speech API di browser), sementara penyedia berkunci opsional hanya pelengkap.
 
 ## Paket dan navigasi
 
@@ -136,6 +140,7 @@ Modul menyimpan laporan terakhir per profil, menampilkan skor kesehatan dan wakt
 
 ## Panel & studio khusus
 
+- **Satu Studio** (tab `satu`, juga tombol dasbor "Jalankan di Satu Studio"): satu pintu untuk semua pekerjaan. Permintaan teks, kode, dan aplikasi HTML (dengan pratinjau dan unduhan) dikerjakan langsung di sini; untuk gambar, video, film, animasi, game, musik, suara, berkas, PDF, database, dan dokumen, router mengenali tugasnya dan tombol utama langsung membuka studio yang tepat dengan teks sudah terisi. Hasil disimpan di perangkat sehingga ikut riwayat versi dan undo.
 - **Riwayat versi hasil studio**: setiap kali hasil studio yang tersimpan ditimpa, versi lama dicatat (maks. 10 versi per studio; data sangat besar dilewati). Bilah di bawah studio aktif menyediakan tombol "Batalkan perubahan terakhir" dan "Lihat riwayat versi" untuk memulihkan versi lama. Riwayat disimpan di perangkat sehingga undo tetap tersedia setelah aplikasi ditutup dan dibuka lagi.
 - **Pencarian Global** (tab `globalsearch`, juga muncul di Ctrl+K): mencari teks di nama semua studio dan hasil tersimpan di perangkat (hasil studio, Chat AI, catatan, laporan, aplikasi, surat, slide, dan lainnya). Pencarian berjalan lokal; klik hasil untuk membuka studio terkait.
 - **Panel Admin** (tab `admin`, butuh kunci admin): aktivasi Pro manual, pencarian lintas arsip (teks dan PDF dengan pratinjau), serta membaca/menyunting berkas situs Tiens dari folder atau arsip zip. Gerbang kunci admin; perubahan belum disimpan memicu konfirmasi sebelum pindah tab atau menutup panel.

@@ -5,7 +5,7 @@
  * dan artefak terakhir yang dibuat di perangkat ini.
  */
 import { useEffect, useMemo, useState } from 'react';
-import {Activity, Archive, ArrowRight, Blocks, Bot, BrainCircuit, Check, Clapperboard, Code, Crown, Database, FileCog, FileStack, FileText, Film, Folder, Image as ImageIcon, ImagePlus, LayoutGrid, Loader2, Mail, MessagesSquare, Mic, Music2, PenTool, Presentation, ScrollText, Search, Stethoscope, Zap} from 'lucide-react';
+import {Activity, Archive, ArrowRight, Blocks, Bot, BrainCircuit, Check, Clapperboard, Code, Crown, Database, FileCog, FileStack, FileText, Film, Folder, Image as ImageIcon, ImagePlus, LayoutGrid, Loader2, Mail, MessagesSquare, Mic, Music2, PenTool, Presentation, ScrollText, Search, Sparkles, Stethoscope, Zap} from 'lucide-react';
 import type { Tab } from './Sidebar';
 import { loadConversations } from '@/lib/store';
 import { loadApps } from '@/lib/apps';
@@ -205,7 +205,7 @@ export default function Dashboard({ onNavigate, onQuickPrompt, providerLabel, st
     <section className="h-full min-h-0 overflow-y-auto bg-[#090B10]">
       <div className="border-b border-white/5 bg-[#0B0E17]/80 px-4 py-3 backdrop-blur">
         <div className="mx-auto max-w-6xl pb-2 text-xs text-zinc-400">
-          <span className="font-semibold text-zinc-200">SuperAI Studio</span> — aplikasi studio kreatif &amp; produktivitas di perangkat: chat AI, pembuatan aplikasi, gambar, video, dokumen, dan perkakas berkas. Semua fitur inti berjalan tanpa API key; kunci opsional menambah kuota.
+          <span className="font-semibold text-zinc-200">SuperAI Studio</span> — ruang kerja AI di perangkat Anda untuk menulis, membuat gambar/video, membangun aplikasi, dan mengolah dokumen serta berkas. Tulis permintaan apa saja di <span className="font-semibold text-cyan-300">Satu Studio</span>; semua fitur inti berjalan tanpa API key, dan kunci opsional menambah kuota.
         </div>
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 text-xs text-cyan-400/90">
@@ -221,12 +221,13 @@ export default function Dashboard({ onNavigate, onQuickPrompt, providerLabel, st
         <div className="mx-auto mt-3 flex max-w-6xl gap-2">
           <input
             id="dash-quick"
-            placeholder="Contoh: buatkan aplikasi absensi warga…"
+            placeholder="Tulis apa saja… mis. buatkan aplikasi absensi warga"
+            aria-label="Tulis permintaan ke Satu Studio"
             className="input flex-1 !py-2.5 text-sm"
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 const v = (e.target as HTMLInputElement).value.trim();
-                if (v) onQuickPrompt?.(v, 'chat');
+                if (v) onQuickPrompt?.(v, 'satu');
               }
             }}
           />
@@ -242,11 +243,12 @@ export default function Dashboard({ onNavigate, onQuickPrompt, providerLabel, st
             onClick={() => {
               const el = document.getElementById('dash-quick') as HTMLInputElement | null;
               const v = el?.value.trim();
-              if (v) onQuickPrompt?.(v, 'chat');
+              if (v) onQuickPrompt?.(v, 'satu');
             }}
             className="btn btn-primary flex items-center gap-1.5"
+            title="Buka permintaan ini di Satu Studio"
           >
-            <Zap className="h-4 w-4" /> Jalankan
+            <Zap className="h-4 w-4" /> Jalankan di Satu Studio
           </button>
         </div>
       </div>
@@ -320,20 +322,56 @@ export default function Dashboard({ onNavigate, onQuickPrompt, providerLabel, st
           <div className="rounded-2xl border border-white/5 bg-gradient-to-br from-[#0F141E] to-[#0B0E17] p-6">
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-cyan-400/80">Kegunaan SuperAI Studio</p>
             <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
-              Ruang kerja di komputer Anda untuk{' '}
+              Satu ruang kerja AI di perangkat Anda untuk{' '}
               <span className="bg-gradient-to-r from-cyan-400 to-blue-400 bg-clip-text text-transparent">menulis, membuat, dan membangun</span>
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-400">
               {greeting ? `${greeting} ` : ''}
               Aplikasi ini dipakai untuk mengerjakan pekerjaan sehari-hari dengan AI, tanpa API key wajib.
-              Ketik maksud Anda dengan bahasa biasa, lalu studio yang cocok yang mengerjakan. Hasil surat, gambar, aplikasi, dan percakapan tersimpan di perangkat ini.
+              Buka <strong className="text-zinc-200">Satu Studio</strong>, tulis permintaan dengan bahasa biasa, lalu satu studio itu yang mengerjakan atau membuka studio khusus yang tepat.
+              Hasil surat, gambar, aplikasi, dan percakapan tersimpan di perangkat ini.
             </p>
+            <ol className="mt-3 grid gap-1.5 text-[12px] text-zinc-400 sm:grid-cols-3">
+              <li className="rounded-lg border border-white/5 bg-black/20 px-3 py-2"><strong className="text-cyan-300">1.</strong> Tulis permintaan di Satu Studio.</li>
+              <li className="rounded-lg border border-white/5 bg-black/20 px-3 py-2"><strong className="text-cyan-300">2.</strong> Dikerjakan langsung atau diarahkan ke studio khusus.</li>
+              <li className="rounded-lg border border-white/5 bg-black/20 px-3 py-2"><strong className="text-cyan-300">3.</strong> Hasil tersimpan di perangkat dan bisa diunduh.</li>
+            </ol>
             <ul className="mt-4 grid gap-2 text-[12px] text-zinc-300 sm:grid-cols-2">
               <li className="rounded-xl border border-white/5 bg-black/20 px-3 py-2"><span className="font-semibold text-white">Menulis.</span> Chat, surat, slide, catatan, PDF, dan laporan.</li>
               <li className="rounded-xl border border-white/5 bg-black/20 px-3 py-2"><span className="font-semibold text-white">Membuat visual.</span> Gambar, foto, video, film, animasi, dan musik.</li>
               <li className="rounded-xl border border-white/5 bg-black/20 px-3 py-2"><span className="font-semibold text-white">Membangun.</span> Aplikasi HTML, kode, situs, dan game yang bisa dicoba.</li>
               <li className="rounded-xl border border-white/5 bg-black/20 px-3 py-2"><span className="font-semibold text-white">Mengelola.</span> Berkas, data, arsip, terjemahan, dan kuota AI.</li>
             </ul>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="hero-satu"
+                onClick={() => onNavigate('satu')}
+                className="btn btn-primary inline-flex items-center gap-1.5 text-sm"
+              >
+                <Sparkles className="h-4 w-4" /> Buka Satu Studio
+              </button>
+              <button type="button" onClick={() => onNavigate('catalog')} className="btn btn-ghost inline-flex items-center gap-1.5 text-sm">
+                Lihat semua studio <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+              <span>Coba langsung:</span>
+              {[
+                { label: 'Buat aplikasi kasir', text: 'Buatkan aplikasi kasir warung sederhana berupa satu berkas HTML lengkap dengan pratinjau.' },
+                { label: 'Tulis caption promosi', text: 'Tulis 5 caption promosi Instagram untuk kopi susu gula aren.' },
+                { label: 'Buat poster promo', text: 'Buat poster promosi kopi susu gula aren dengan nuansa hangat.' },
+              ].map((c) => (
+                <button
+                  key={c.label}
+                  type="button"
+                  onClick={() => onQuickPrompt?.(c.text, 'satu')}
+                  className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-zinc-300 hover:bg-white/10"
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <section aria-label="Pilihan paket" className="grid gap-3 sm:grid-cols-2">

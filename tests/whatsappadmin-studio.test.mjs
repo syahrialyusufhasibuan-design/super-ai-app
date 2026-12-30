@@ -16,7 +16,7 @@ test('WhatsappAdminStudio menampilkan petunjuk teks-saja dan tombol Buka Studio 
   assert.match(src, /Buka Studio Video/, 'Tombol Buka Studio Video harus ada');
   assert.match(src, /openVideoStudio/, 'Helper openVideoStudio harus ada');
   assert.match(src, /onOpenVideo\??:?\s*\(\)\s*=>\s*void/, 'Prop onOpenVideo harus dideklarasikan');
-  assert.match(src, /window\.location\.assign\('\/\?tab=video'\)/, 'Fallback ke tab video harus ada');
+  assert.match(src, /a\.href = '\/\?tab=video'/, 'Fallback ke tab video harus ada');
 });
 
 test('page.tsx menghubungkan onOpenVideo ke tab video untuk WhatsappAdminStudio', () => {

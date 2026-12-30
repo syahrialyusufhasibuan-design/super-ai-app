@@ -31,7 +31,12 @@ interface Props {
 export default function WhatsappAdminStudio({ settings, seed, onSeedApplied, onOpenVideo }: Props) {
   const openVideoStudio = () => {
     if (onOpenVideo) onOpenVideo();
-    else if (typeof window !== 'undefined') window.location.assign('/?tab=video');
+    else if (typeof window !== 'undefined') {
+      // Cadangan bila dipasang tanpa induk: buka tab Video lewat tautan biasa.
+      const a = document.createElement('a');
+      a.href = '/?tab=video';
+      a.click();
+    }
   };
   const [input, setInput] = useState<WaInput>(() => loadStudioInputsWith('whatsappadmin', WA_DEFAULTS));
   const scenario = input.brief;

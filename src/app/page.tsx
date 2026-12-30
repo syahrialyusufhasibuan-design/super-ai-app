@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { AlertTriangle, Menu, Share2, Sparkles, X } from 'lucide-react';
 import Sidebar, { type Tab } from '@/components/Sidebar';
 const Dashboard = dynamic(() => import('@/components/Dashboard'), { ssr: false });
+const UniversalStudio = dynamic(() => import('@/components/UniversalStudio'), { ssr: false });
 const GlobalSearchStudio = dynamic(() => import('@/components/GlobalSearchStudio'), { ssr: false });
 const StudioCatalog = dynamic(() => import('@/components/StudioCatalog'), { ssr: false });
 const AiToolManager = dynamic(() => import('@/components/AiToolManager'), { ssr: false });
@@ -213,8 +214,16 @@ export default function Home() {
     (Object.entries(status?.providers ?? {}).find(([, p]) => p.active)?.[1].label ?? '') +
     (status?.providers?.ollama?.active ? ' + lokal' : '');
 
-  /** Prompt cepat dari dasbor: pindah ke tab yang cocok dan bawa teksnya ke kolom input tab itu. */
-  const launch = (text: string) => {
+  /**
+   * Prompt cepat: bila tab tujuan disebut (mis. Satu Studio), buka tab itu; bila tidak,
+   * pilih tab yang cocok lewat router dan bawa teksnya ke kolom input tab itu.
+   */
+  const launch = (text: string, targetTab?: Tab) => {
+    if (targetTab) {
+      setTab(targetTab);
+      setSeed({ text, at: Date.now() });
+      return;
+    }
     const r = routePrompt(text);
     const target: Tab = r.primary.kind === 'tab' ? r.primary.tab : 'chat';
     setTab(target);
@@ -341,6 +350,16 @@ export default function Home() {
         )}
 
         <div className="min-h-0 flex-1" key={`${tab}-${studioRevision}`}>
+          {tab === 'satu' && (
+            <UniversalStudio
+              settings={settings}
+              {...seedProps}
+              onOpenStudio={(target, text) => {
+                setTab(target);
+                setSeed({ text, at: Date.now() });
+              }}
+            />
+          )}
           {tab === 'home' && (
             <Dashboard
               onNavigate={gantiTab}

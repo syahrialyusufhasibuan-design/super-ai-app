@@ -88,7 +88,7 @@ export function WorkspaceAttachmentProvider({ children }: { children: ReactNode 
       }
     })();
   }, [hydratedKey, storageKey, scope, store]);
-  const attachments = store[scope] ?? [];
+  const attachments = useMemo(() => store[scope] ?? [], [store, scope]);
   const value = useMemo<WorkspaceAttachmentValue>(
     () => ({
       attachments,

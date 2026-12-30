@@ -139,7 +139,10 @@ export default function EmployeePanel({ profileId, onOpenChat, onOpenStudio, onD
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Gabungkan peran bawaan dengan peran buatan pengguna. customRev memicu hitung ulang setelah tambah/hapus.
-  const allRoles = useMemo(() => allEmployeeRoles(profileId), [profileId, customRev]);
+  const allRoles = useMemo(() => {
+    void customRev; // pemicu hitung ulang setelah peran pengguna ditambah atau dihapus
+    return allEmployeeRoles(profileId);
+  }, [profileId, customRev]);
 
   const refresh = useCallback(
     (keepRole: boolean) => {
@@ -490,7 +493,7 @@ export default function EmployeePanel({ profileId, onOpenChat, onOpenStudio, onD
       setRoleId(nextId);
       onDeleteRoleProp(id, nextId);
     },
-    [profileId, getNextRoleId],
+    [profileId, getNextRoleId, onDeleteRoleProp],
   );
 
   const ROLE_TEMPLATES = [
