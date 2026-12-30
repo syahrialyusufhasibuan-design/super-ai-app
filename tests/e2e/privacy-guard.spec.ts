@@ -132,3 +132,45 @@ test('Penjaga privasi: Chat Utama memperingatkan data sensitif di prompt dan lam
 
   expect(errors).toEqual([]);
 });
+
+test('Penjaga privasi: Chat Utama menampilkan token OAuth, private key PEM, connection string database, dan nomor rekening lewat prompt dan lampiran teks', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  const OAUTH = 'ya29.A0AfH6SMBcontohTokenOAuthChatUtama123456';
+  const PEM = [
+    '-----BEGIN RSA PRIVATE KEY-----',
+    'MIIEowIBAAKCAQEAcontohKunciPrivatChat1234567890',
+    'abcdefghijklmnopqrstuvwxyz0123456789ABCDEF',
+    '-----END RSA PRIVATE KEY-----',
+  ].join('\n');
+
+  await page.goto(`${BASE}/?tab=chat`, { waitUntil: 'networkidle' });
+
+  const input = page.getByPlaceholder('Tanya apa pun. Enter kirim, Shift+Enter baris baru.');
+  const peringatan = page.getByTestId('privacy-warning');
+
+  // Prompt berisi token OAuth dan private key PEM.
+  await input.fill(`Token OAuth saya ${OAUTH}.\n${PEM}`);
+  await expect(peringatan).toBeVisible();
+  await expect(peringatan).toContainText('token OAuth');
+  await expect(peringatan).toContainText('private key');
+
+  // Lampiran teks juga memicu peringatan untuk keempat jenis data sensitif.
+  await input.fill('');
+  await page.locator('input[aria-label="Pilih berkas lampiran"]').first().setInputFiles({
+    name: 'konfigurasi.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(
+      `Token OAuth: ${OAUTH}\nDatabase: ${DB_URL}\nRekening saya: ${REKENING}\n${PEM}\n`,
+    ),
+  });
+  await expect(page.getByText('konfigurasi.txt').first()).toBeVisible();
+  await expect(peringatan).toBeVisible();
+  await expect(peringatan).toContainText('token OAuth');
+  await expect(peringatan).toContainText('private key');
+  await expect(peringatan).toContainText('connection string database');
+  await expect(peringatan).toContainText('nomor rekening');
+
+  expect(errors).toEqual([]);
+});
