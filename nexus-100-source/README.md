@@ -153,6 +153,13 @@ npm run dev     # http://localhost:3000
 npm run build && npm start   # versi produksi
 ```
 
+### Mode offline (PWA)
+
+- `public/sw.js` menyimpan shell halaman, aset `/_next/static`, ikon, serta data API utama (`/api/status`, `/api/tiens`, `/api/arsip-lampiran`) ke cache peramban. Chunk yang baru dimuat saat memakai studio juga ikut dikirim ke service worker untuk disimpan.
+- Setelah aplikasi dibuka sekali saat online (disarankan dari build produksi `npm run build && npm start` atau PWA yang terpasang), aplikasi tetap terbuka dan data di perangkat (hasil studio, catatan, Chat AI, laporan, dll.) tetap bisa dicari dan dibaca tanpa internet. Fitur yang memanggil AI atau jaringan tetap membutuhkan koneksi.
+- Halaman dan API memakai strategi network-first (selalu segar saat online, jatuh ke cache saat offline); aset `/_next/static` dan berkas statis memakai cache-first.
+- Uji offline: `npm run test:e2e:offline` (membangun versi produksi lalu menjalankan Playwright dengan jaringan diputus).
+
 Node 18+ dan satu browser berbasis Chromium (Chrome/Edge) agar semua API browser tersedia.
 
 ## Lampiran lintas Studio
@@ -284,6 +291,7 @@ Pengunjung lain tetap memakai paket Gratis sampai punya kode lisensi sendiri. Ku
 ## Pengujian otomatis
 
 - `npm run check` menjalankan typecheck, lint, `test:node`, `check:nexus`, dan `test:e2e:core` (Playwright project `chromium`).
+- `npm run test:e2e:offline` menguji mode offline PWA terhadap build produksi (`npm run build` lalu `next start` di port 54498); spec ini sengaja tidak ikut `test:e2e` biasa karena service worker diblokir di sana.
 - `test:e2e:core` sengaja tidak memuat `tests/e2e/video-trim-browsers.spec.ts`. Spec itu menguji pemotongan/ekspor video pada mesin browser asli (Chrome/Edge) dan bergantung pada codec MediaRecorder yang berbeda per browser; Playwright hanya mendaftarkan project `chrome`/`msedge` bila executable-nya ada, dan spec ini cocok dengan project itu, bukan `chromium`.
 - Jalankan spec itu dengan `npm run test:e2e:video-trim` (setara `npx playwright test tests/e2e/video-trim-browsers.spec.ts --project=chrome --project=msedge`), atau `npx playwright test --project=chrome` / `--project=msedge` untuk seluruh set browser tersebut. Butuh Chrome/Edge terpasang; bila tidak ada, project-nya tidak terdaftar.
 - `npm run test:e2e:admin` menjalankan `admin-panel.spec.ts` melalui `scripts/uji-admin-e2e.mjs` (server sementara + kunci admin), terpisah dari core.

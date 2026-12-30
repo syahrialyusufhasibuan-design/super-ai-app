@@ -24,7 +24,8 @@
     "check:release": "node scripts/check-release.mjs",
     "test:e2e:video-trim": "playwright test tests/e2e/video-trim-browsers.spec.ts --project=chrome --project=msedge",
     "predev": "node scripts/sinkron-nexus.mjs",
-    "prebuild": "node scripts/sinkron-nexus.mjs"
+    "prebuild": "node scripts/sinkron-nexus.mjs",
+    "test:e2e:offline": "node scripts/uji-offline-e2e.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

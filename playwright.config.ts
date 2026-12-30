@@ -3,7 +3,9 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { chromium, defineConfig, devices } from '@playwright/test';
 
-const BASE_URL = process.env.SUPERAI_URL ?? 'http://127.0.0.1:54499';
+/** Mode offline menguji build produksi (service worker + cache PWA) di port terpisah. */
+const OFFLINE = process.env.SUPERAI_OFFLINE === '1';
+const BASE_URL = process.env.SUPERAI_URL ?? (OFFLINE ? 'http://127.0.0.1:54498' : 'http://127.0.0.1:54499');
 
 /** Pakai Chromium bawaan Playwright; bila revisinya belum terunduh, ambil build lain di cache. */
 function chromiumExecutable(): string | undefined {
@@ -76,7 +78,9 @@ const edgeExe = findBrowser(
 
 export default defineConfig({
   testDir: './tests/e2e',
-  timeout: 60_000,
+  testMatch: OFFLINE ? /offline-pwa\.spec\.ts/ : undefined,
+  testIgnore: OFFLINE ? undefined : /offline-pwa\.spec\.ts/,
+  timeout: OFFLINE ? 120_000 : 60_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
   workers: 1,
@@ -85,12 +89,12 @@ export default defineConfig({
   use: {
     baseURL: BASE_URL,
     headless: true,
-    serviceWorkers: 'block',
+    serviceWorkers: OFFLINE ? 'allow' : 'block',
     ...(executable ? { launchOptions: { executablePath: executable } } : {}),
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    ...(chromeExe
+    ...(!OFFLINE && chromeExe
       ? [
           {
             name: 'chrome',
@@ -99,7 +103,7 @@ export default defineConfig({
           },
         ]
       : []),
-    ...(edgeExe
+    ...(!OFFLINE && edgeExe
       ? [
           {
             name: 'msedge',
@@ -111,10 +115,10 @@ export default defineConfig({
   ],
 
   webServer: {
-    command: 'npm run dev -- -H 127.0.0.1 -p 54499',
+    command: OFFLINE ? 'npm run build && npx next start -H 127.0.0.1 -p 54498' : 'npm run dev -- -H 127.0.0.1 -p 54499',
     url: BASE_URL,
-    reuseExistingServer: true,
-    timeout: 120_000,
+    reuseExistingServer: !OFFLINE,
+    timeout: OFFLINE ? 600_000 : 120_000,
     env: {
       ...process.env,
       TIENS_ADMIN_KEY: process.env.TIENS_ADMIN_KEY ?? 'uji-admin',
