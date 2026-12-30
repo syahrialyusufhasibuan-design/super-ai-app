@@ -314,7 +314,7 @@ test('Penjaga privasi: Chat Utama menampilkan skor risiko privasi', async ({ pag
     .getByPlaceholder('Tanya apa pun. Enter kirim, Shift+Enter baris baru.')
     .fill('Password saya: RahasiaSekali123 dan nomor saya 081234567890.');
 
-  const skor = page.getByTestId('privacy-risk-score');
+  const skor = page.getByTestId('privacy-warning-risk-score');
   await expect(skor).toBeVisible();
   await expect(skor).toContainText('Skor risiko privasi:');
 

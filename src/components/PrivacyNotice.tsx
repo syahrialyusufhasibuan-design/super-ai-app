@@ -97,9 +97,6 @@ export default function PrivacyNotice({
       <div data-testid={`${testId}-risk-score`} className={`text-[11px] font-medium ${scoreColor}`}>
         Skor risiko privasi: {score}/100
       </div>
-      <div data-testid="privacy-risk-score" className={`text-[11px] font-medium ${scoreColor}`}>
-        Skor risiko privasi: {score}/100
-      </div>
 
       {onBlockedKindsChange && (
         <>
