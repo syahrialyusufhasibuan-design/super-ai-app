@@ -11,6 +11,7 @@ import type { ModeId } from './types';
 /** Cermin tipe Tab di Sidebar — disimpan di sini agar tidak ada import melingkar. */
 export type WorkspaceTab =
   | 'home'
+  | 'globalsearch'
   | 'catalog'
   | 'manager'
   | 'aistudio'
@@ -90,7 +91,7 @@ export type WorkspaceTab =
   | 'admin';
 
 export const TAB_SEQUENCE: WorkspaceTab[] = [
-  'home', 'catalog', 'manager', 'aistudio', 'karyawan', 'chat', 'chatai', 'search', 'translate', 'notes', 'app', 'bangunapp', 'website', 'tiens', 'coder', 'aicode', 'reason', 'design', 'game', 'ads', 'image', 'photo', 'database', 'video',   'film', 'dramina', 'animation', 'animation3d', 'animation4d', 'game2d', 'game4d',   'klipper', 'copywriting', 'creative', 'videoeditor', 'metaads', 'landingpage', 'whatsappadmin',
+  'home', 'globalsearch', 'catalog', 'manager', 'aistudio', 'karyawan', 'chat', 'chatai', 'search', 'translate', 'notes', 'app', 'bangunapp', 'website', 'tiens', 'coder', 'aicode', 'reason', 'design', 'game', 'ads', 'image', 'photo', 'database', 'video',   'film', 'dramina', 'animation', 'animation3d', 'animation4d', 'game2d', 'game4d',   'klipper', 'copywriting', 'creative', 'videoeditor', 'metaads', 'landingpage', 'whatsappadmin',
   'promptvideo', 'data', 'files', 'fileeditor', 'arsipcdocx', 'arsipqoder', 'arsipgameku', 'arsiptekken', 'voice', 'music',   'doc', 'dakwah', 'vibecoding', 'appsscript', 'videotrimmer', 'surat', 'slide', 'pdf',
   'wordstudio', 'excelstudio', 'pptstudio', 'accessstudio', 'jpgstudio', 'audiostudio', 'textstudio', 'archivestudio',
   'ringkas', 'headline', 'seo', 'json', 'srt', 'palet', 'level', 'tabel', 'daftar', 'sitasi',
@@ -711,6 +712,7 @@ export function suggestTab(prompt: string): { tab: WorkspaceTab; reason: string;
 /** Label tab untuk saran router — dipakai chip saran di ChatPanel dan Dasbor. */
 export const TAB_LABEL: Record<WorkspaceTab, string> = {
   home: 'Dasbor',
+  globalsearch: 'Pencarian Global',
   catalog: 'Katalog 1.100.000 Studio',
   manager: 'Studio AI Tool Manager',
   aistudio: 'Studio AI & Agen',

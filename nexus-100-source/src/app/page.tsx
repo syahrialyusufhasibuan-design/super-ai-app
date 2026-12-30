@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { AlertTriangle, Menu, Share2, Sparkles, X } from 'lucide-react';
 import Sidebar, { type Tab } from '@/components/Sidebar';
 const Dashboard = dynamic(() => import('@/components/Dashboard'), { ssr: false });
+const GlobalSearchStudio = dynamic(() => import('@/components/GlobalSearchStudio'), { ssr: false });
 const StudioCatalog = dynamic(() => import('@/components/StudioCatalog'), { ssr: false });
 const AiToolManager = dynamic(() => import('@/components/AiToolManager'), { ssr: false });
 const ChatPanel = dynamic(() => import('@/components/ChatPanel'), { ssr: false });
@@ -348,6 +349,7 @@ export default function Home() {
               onPlanChange={(plan) => update(plan === 'free' ? { plan: 'free', proLicense: '', proExpiresAt: '' } : { plan })}
             />
           )}
+          {tab === 'globalsearch' && <GlobalSearchStudio onNavigate={gantiTab} />}
           {tab === 'catalog' && <StudioCatalog profileId={profileId} onOpen={launchStudio} />}
           {tab === 'manager' && (
             <AiToolManager

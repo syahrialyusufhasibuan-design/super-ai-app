@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { Scissors, AlignLeft, Archive, Blocks, Braces, Hammer, MessageCircle, Briefcase, Captions, PanelLeftClose, PanelLeftOpen, Bot, Box, Boxes, BrainCircuit, ChevronDown, ChevronRight, Clapperboard, Code, Cuboid, Database, Eraser, FileAudio, FileCog, FileSpreadsheet, FileStack, FileText, Film, Folder, Gamepad2, Globe, Image, ImagePlus, Languages, LayoutDashboard, LayoutGrid, ListTree, Mail, Map as MapIcon, Megaphone, MessagesSquare, Mic, Music2, NotebookPen, Palette, PenTool, Presentation, Quote, ScrollText, Settings, ShieldCheck, Sparkles, Stethoscope, Table2, Trash2, Video, Wrench, X, BookOpen } from 'lucide-react';
+import { Scissors, AlignLeft, Archive, Blocks, Braces, Hammer, MessageCircle, Briefcase, Captions, PanelLeftClose, PanelLeftOpen, Bot, Box, Boxes, BrainCircuit, ChevronDown, ChevronRight, Clapperboard, Code, Cuboid, Database, Eraser, FileAudio, FileCog, FileSpreadsheet, FileStack, FileText, Film, Folder, Gamepad2, Globe, Image, ImagePlus, Languages, LayoutDashboard, LayoutGrid, ListTree, Mail, Map as MapIcon, Megaphone, MessagesSquare, Mic, Music2, NotebookPen, Palette, PenTool, Presentation, Quote, ScrollText, Search, Settings, ShieldCheck, Sparkles, Stethoscope, Table2, Trash2, Video, Wrench, X, BookOpen } from 'lucide-react';
 import type { Conversation, PlanId } from '@/lib/types';
 import type { WorkspaceTab } from '@/lib/router';
 import { useAiQuota } from '@/lib/hooks';
@@ -11,6 +11,7 @@ export type Tab = WorkspaceTab;
 
 export const NAV: { id: Tab; label: string; icon: typeof Sparkles; hint: string }[] = [
   { id: 'home', label: 'Dasbor', icon: LayoutDashboard, hint: 'Pusat kendali semua mesin' },
+  { id: 'globalsearch', label: 'Pencarian Global', icon: Search, hint: 'Cari teks di semua studio & hasil tersimpan' },
   { id: 'catalog', label: '1.100.000 Studio', icon: LayoutGrid, hint: '100 bidang · 100 jenis karya · 110 macam' },
   { id: 'manager', label: 'AI Tool Manager', icon: Wrench, hint: 'Atur semua studio, AI, aplikasi · render apa saja' },
   { id: 'aistudio', label: 'Studio AI & Agen', icon: BrainCircuit, hint: `${AI_STUDIOS.length} studio & agen AI siap pakai` },
@@ -91,7 +92,7 @@ export const NAV: { id: Tab; label: string; icon: typeof Sparkles; hint: string 
 ];
 
 const NAV_BY_ID = new Map(NAV.map((item) => [item.id, item]));
-const TOP_NAV_IDS: Tab[] = ['home', 'catalog', 'manager', 'aistudio', 'karyawan', 'chat'];
+const TOP_NAV_IDS: Tab[] = ['home', 'globalsearch', 'catalog', 'manager', 'aistudio', 'karyawan', 'chat'];
 const BOTTOM_NAV_IDS: Tab[] = ['artifacts', 'health', 'settings'];
 
 interface Props {
