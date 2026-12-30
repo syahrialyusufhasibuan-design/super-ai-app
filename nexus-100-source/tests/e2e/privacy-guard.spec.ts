@@ -67,6 +67,45 @@ test('Penjaga privasi: Satu Studio memperingatkan dan menyamarkan kunci API sert
   expect(errors).toEqual([]);
 });
 
+test('Penjaga privasi: peringatan UI menampilkan token OAuth, private key PEM, connection string database, dan nomor rekening', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  const OAUTH = 'ya29.A0AfH6SMBcontohTokenOAuthPanjang123456';
+  const PEM = [
+    '-----BEGIN RSA PRIVATE KEY-----',
+    'MIIEowIBAAKCAQEAcontohKunciPrivatUji1234567890',
+    'abcdefghijklmnopqrstuvwxyz0123456789ABCDEF',
+    '-----END RSA PRIVATE KEY-----',
+  ].join('\n');
+
+  await page.goto(`${BASE}/?tab=satu`, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => {
+    localStorage.setItem(
+      'superai.settings.v1',
+      JSON.stringify({
+        provider: 'custom',
+        customBase: `${location.origin}/__mock/v1`,
+        customKey: 'kunci-uji',
+        customModel: 'model-uji',
+      }),
+    );
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+
+  const prompt = `Tolong cek konfigurasi berikut. Token OAuth ${OAUTH}, database ${DB_URL}, rekening saya ${REKENING}.\n${PEM}`;
+  await page.getByTestId('satu-input').fill(prompt);
+
+  const peringatan = page.getByTestId('satu-privacy-warning');
+  await expect(peringatan).toBeVisible();
+  await expect(peringatan).toContainText('token OAuth');
+  await expect(peringatan).toContainText('private key');
+  await expect(peringatan).toContainText('connection string database');
+  await expect(peringatan).toContainText('nomor rekening');
+
+  expect(errors).toEqual([]);
+});
+
 test('Penjaga privasi: Chat Utama memperingatkan data sensitif di prompt dan lampiran', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
