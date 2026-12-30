@@ -239,3 +239,84 @@ test('Penjaga privasi: mode ketat Chat Utama menampilkan pratinjau tersamar dan 
 
   expect(errors).toEqual([]);
 });
+
+test('Penjaga privasi: toggle per jenis data mengatur pemblokiran pengiriman', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  await page.goto(`${BASE}/?tab=satu`, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => {
+    localStorage.setItem(
+      'superai.settings.v1',
+      JSON.stringify({
+        provider: 'custom',
+        customBase: `${location.origin}/__mock/v1`,
+        customKey: 'kunci-uji',
+        customModel: 'model-uji',
+      }),
+    );
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+
+  const prompt = `Tulis caption promosi. Kunci API saya ${KUNCI}.`;
+  await page.getByTestId('satu-input').fill(prompt);
+
+  const peringatan = page.getByTestId('satu-privacy-warning');
+  await expect(peringatan).toBeVisible();
+
+  await page.getByTestId('satu-privacy-warning-strict').check();
+  await expect(page.getByTestId('satu-run')).toBeDisabled();
+
+  const kinds = page.getByTestId('satu-privacy-warning-kinds');
+  await expect(kinds).toBeVisible();
+  await kinds.getByTestId('satu-privacy-warning-kinds-api_key').uncheck();
+  await expect(page.getByTestId('satu-run')).toBeEnabled();
+
+  expect(errors).toEqual([]);
+});
+
+test('Penjaga privasi: Satu Studio menampilkan skor risiko privasi', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  await page.goto(`${BASE}/?tab=satu`, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => {
+    localStorage.setItem(
+      'superai.settings.v1',
+      JSON.stringify({
+        provider: 'custom',
+        customBase: `${location.origin}/__mock/v1`,
+        customKey: 'kunci-uji',
+        customModel: 'model-uji',
+      }),
+    );
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+
+  const prompt = `Tulis caption promosi. Kunci API saya ${KUNCI}, email ${EMAIL}.`;
+  await page.getByTestId('satu-input').fill(prompt);
+
+  const skor = page.getByTestId('satu-privacy-warning-risk-score');
+  await expect(skor).toBeVisible();
+  await expect(skor).toContainText('Skor risiko privasi:');
+  await expect(skor).toContainText(/\d+\/100/);
+
+  expect(errors).toEqual([]);
+});
+
+test('Penjaga privasi: Chat Utama menampilkan skor risiko privasi', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  await page.goto(`${BASE}/?tab=chat`, { waitUntil: 'networkidle' });
+
+  await page
+    .getByPlaceholder('Tanya apa pun. Enter kirim, Shift+Enter baris baru.')
+    .fill('Password saya: RahasiaSekali123 dan nomor saya 081234567890.');
+
+  const skor = page.getByTestId('privacy-risk-score');
+  await expect(skor).toBeVisible();
+  await expect(skor).toContainText('Skor risiko privasi:');
+
+  expect(errors).toEqual([]);
+});

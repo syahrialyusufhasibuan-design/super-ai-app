@@ -263,7 +263,17 @@ export function mergePrivacyFindings(...lists: PrivacyFinding[][]): PrivacyFindi
   }));
 }
 
-/** Ringkasan singkat untuk peringatan di UI, mis. "kunci API (1), email (2)". */
+/** Skor risiko privasi 0-100 berdasarkan jumlah dan jenis temuan. */
+export function privacyRiskScore(findings: PrivacyFinding[]): number {
+  if (!findings.length) return 0;
+  const weight: Record<PrivacyKind, number> = {
+    private_key: 30, db_url: 25, oauth: 20, api_key: 20, password: 15,
+    email: 5, phone: 5, bank_account: 15, card: 20, nik: 10,
+  };
+  const total = findings.reduce((s, f) => s + (weight[f.kind] ?? 5) * Math.min(f.count, 3), 0);
+  return Math.min(100, total);
+}
+
 export function describePrivacy(findings: PrivacyFinding[]): string {
   return findings.map((f) => `${f.label} (${f.count})`).join(', ');
 }

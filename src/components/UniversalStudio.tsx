@@ -37,7 +37,7 @@ import { useStudioUndo } from '@/lib/studio-undo';
 import type { PromptSeed, Settings } from '@/lib/types';
 import Markdown from './Markdown';
 import PrivacyNotice from './PrivacyNotice';
-import { scanPrivacy } from '@/lib/privacy-guard';
+import { scanPrivacy, type PrivacyKind } from '@/lib/privacy-guard';
 
 interface Props {
   settings: Settings;
@@ -135,6 +135,7 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
   const [notice, setNotice] = useState('');
   const [preview, setPreview] = useState(false);
   const [privacyBlockSend, setPrivacyBlockSend] = useState(false);
+  const [blockedKinds, setBlockedKinds] = useState<PrivacyKind[]>([]);
   const [copied, setCopied] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -175,7 +176,15 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
   const autoTarget = tujuan.find((t) => BUTUH_STUDIO.has(t.tab)) ?? null;
   const artefak = useMemo(() => (out ? artefakHtml(out) : null), [out]);
   const privacy = useMemo(() => scanPrivacy(brief), [brief]);
-  const kirimDiblokir = privacyBlockSend && privacy.length > 0;
+  useEffect(() => {
+    setBlockedKinds((prev) => {
+      const kinds = privacy.map((f) => f.kind);
+      const kept = prev.filter((k) => kinds.includes(k));
+      const added = kinds.filter((k) => !prev.includes(k));
+      return [...kept, ...added];
+    });
+  }, [privacy]);
+  const kirimDiblokir = privacyBlockSend && privacy.some((f) => blockedKinds.includes(f.kind));
 
   const bukaStudio = (tab: Tab) => {
     const text = brief.trim();
@@ -324,7 +333,16 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
             className="input mt-2 w-full resize-y text-sm leading-relaxed"
           />
 
-          <PrivacyNotice findings={privacy} testId="satu-privacy-warning" className="mt-3" text={brief} blockSend={privacyBlockSend} onBlockSendChange={setPrivacyBlockSend} />
+          <PrivacyNotice
+            findings={privacy}
+            testId="satu-privacy-warning"
+            className="mt-3"
+            text={brief}
+            blockSend={privacyBlockSend}
+            onBlockSendChange={setPrivacyBlockSend}
+            blockedKinds={blockedKinds}
+            onBlockedKindsChange={setBlockedKinds}
+          />
 
           {tujuan.length > 0 && (
             <div data-testid="satu-handoff" className="mt-3 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3">

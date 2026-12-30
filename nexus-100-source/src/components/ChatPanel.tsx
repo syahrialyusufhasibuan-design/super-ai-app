@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import Markdown from './Markdown';
 import PrivacyNotice from './PrivacyNotice';
-import { mergePrivacyFindings, scanPrivacy, type PrivacyFinding } from '@/lib/privacy-guard';
+import { mergePrivacyFindings, scanPrivacy, type PrivacyFinding, type PrivacyKind } from '@/lib/privacy-guard';
 import { AGENTS, MODES } from '@/lib/modes';
 import { routePrompt, TAB_LABEL } from '@/lib/router';
 import { buildApiMessages, enhancePrompt, streamChat, type ProviderSkipped } from '@/lib/client';
@@ -79,6 +79,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
   const [lampiranWarning, setLampiranWarning] = useState('');
   const [serverPrivacy, setServerPrivacy] = useState<PrivacyFinding[]>([]);
   const [privacyBlockSend, setPrivacyBlockSend] = useState(false);
+  const [blockedKinds, setBlockedKinds] = useState<PrivacyKind[]>([]);
   const [queuedCount, setQueuedCount] = useState(0);
   const [error, setError] = useState('');
   const { attachments: files, setAttachments } = useWorkspaceAttachments();
@@ -385,7 +386,16 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     [draft, files, serverPrivacy],
   );
   const privacyText = useMemo(() => [draft, ...files.map((f) => f.text ?? '')].join('\n'), [draft, files]);
-  const kirimDiblokir = privacyBlockSend && privacy.length > 0;
+  // Sinkronkan daftar jenis yang diblokir dengan temuan terbaru (default: semua temuan).
+  useEffect(() => {
+    setBlockedKinds((prev) => {
+      const kinds = privacy.map((f) => f.kind);
+      const kept = prev.filter((k) => kinds.includes(k));
+      const added = kinds.filter((k) => !prev.includes(k));
+      return [...kept, ...added];
+    });
+  }, [privacy]);
+  const kirimDiblokir = privacyBlockSend && privacy.some((f) => blockedKinds.includes(f.kind));
 
   const chatModes = MODES.filter((m) => m.kind === 'chat');
   const modeUtama = chatModes.filter((m) => MODE_CORE.includes(m.id));
@@ -679,7 +689,14 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
 
       {privacy.length > 0 && (
         <div className="px-4 pb-2">
-          <PrivacyNotice findings={privacy} text={privacyText} blockSend={privacyBlockSend} onBlockSendChange={setPrivacyBlockSend} />
+          <PrivacyNotice
+            findings={privacy}
+            text={privacyText}
+            blockSend={privacyBlockSend}
+            onBlockSendChange={setPrivacyBlockSend}
+            blockedKinds={blockedKinds}
+            onBlockedKindsChange={setBlockedKinds}
+          />
         </div>
       )}
 
