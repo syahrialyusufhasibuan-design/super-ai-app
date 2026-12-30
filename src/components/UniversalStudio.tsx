@@ -175,6 +175,7 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
   const autoTarget = tujuan.find((t) => BUTUH_STUDIO.has(t.tab)) ?? null;
   const artefak = useMemo(() => (out ? artefakHtml(out) : null), [out]);
   const privacy = useMemo(() => scanPrivacy(brief), [brief]);
+  const kirimDiblokir = privacyBlockSend && privacy.length > 0;
 
   const bukaStudio = (tab: Tab) => {
     const text = brief.trim();
@@ -189,7 +190,7 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
   const runText = async () => {
     const text = brief.trim();
     if (!text || loading) return;
-    if (privacyBlockSend && privacy.length > 0) {
+    if (kirimDiblokir) {
       setErr('Pengiriman diblokir karena data sensitif terdeteksi.');
       return;
     }
@@ -259,7 +260,7 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
   };
 
   const utama = () => {
-    if (privacyBlockSend && privacy.length > 0) {
+    if (kirimDiblokir) {
       setErr('Pengiriman diblokir karena data sensitif terdeteksi.');
       return;
     }
@@ -352,7 +353,7 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
               type="button"
               data-testid="satu-run"
               onClick={utama}
-              disabled={loading || !brief.trim() || (privacyBlockSend && privacy.length > 0)}
+              disabled={loading || !brief.trim() || kirimDiblokir}
               className="btn btn-primary inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               {loading ? <Square className="h-4 w-4" /> : autoTarget ? <ArrowRight className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}

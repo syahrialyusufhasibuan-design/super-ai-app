@@ -266,6 +266,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
   };
 
   const send = async (textOverride?: string) => {
+    if (kirimDiblokir) return;
     const text = (textOverride ?? draft).trim();
     if (busy) return;
     const hasilLampiran = toChatAttachments(files);
@@ -384,6 +385,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     [draft, files, serverPrivacy],
   );
   const privacyText = useMemo(() => [draft, ...files.map((f) => f.text ?? '')].join('\n'), [draft, files]);
+  const kirimDiblokir = privacyBlockSend && privacy.length > 0;
 
   const chatModes = MODES.filter((m) => m.kind === 'chat');
   const modeUtama = chatModes.filter((m) => MODE_CORE.includes(m.id));
@@ -770,6 +772,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
+                if (kirimDiblokir) return;
                 send();
               }
             }}
@@ -782,7 +785,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
               <CircleStop className="h-4 w-4" />
             </button>
           ) : (
-            <button onClick={() => send()} disabled={!draft.trim() || (privacyBlockSend && privacy.length > 0)} className="btn btn-primary disabled:cursor-not-allowed disabled:opacity-40">
+            <button onClick={() => send()} disabled={!draft.trim() || kirimDiblokir} className="btn btn-primary disabled:cursor-not-allowed disabled:opacity-40">
               <Send className="h-4 w-4" />
               <span className="hidden sm:inline">Kirim</span>
             </button>
