@@ -78,6 +78,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
   const [skipped, setSkipped] = useState<ProviderSkipped[]>([]);
   const [lampiranWarning, setLampiranWarning] = useState('');
   const [serverPrivacy, setServerPrivacy] = useState<PrivacyFinding[]>([]);
+  const [privacyBlockSend, setPrivacyBlockSend] = useState(false);
   const [queuedCount, setQueuedCount] = useState(0);
   const [error, setError] = useState('');
   const { attachments: files, setAttachments } = useWorkspaceAttachments();
@@ -382,6 +383,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     () => mergePrivacyFindings(scanPrivacy([draft, ...files.map((f) => f.text ?? '')].join('\n')), serverPrivacy),
     [draft, files, serverPrivacy],
   );
+  const privacyText = useMemo(() => [draft, ...files.map((f) => f.text ?? '')].join('\n'), [draft, files]);
 
   const chatModes = MODES.filter((m) => m.kind === 'chat');
   const modeUtama = chatModes.filter((m) => MODE_CORE.includes(m.id));
@@ -675,7 +677,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
 
       {privacy.length > 0 && (
         <div className="px-4 pb-2">
-          <PrivacyNotice findings={privacy} />
+          <PrivacyNotice findings={privacy} text={privacyText} blockSend={privacyBlockSend} onBlockSendChange={setPrivacyBlockSend} />
         </div>
       )}
 
@@ -780,7 +782,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
               <CircleStop className="h-4 w-4" />
             </button>
           ) : (
-            <button onClick={() => send()} disabled={!draft.trim()} className="btn btn-primary disabled:cursor-not-allowed disabled:opacity-40">
+            <button onClick={() => send()} disabled={!draft.trim() || (privacyBlockSend && privacy.length > 0)} className="btn btn-primary disabled:cursor-not-allowed disabled:opacity-40">
               <Send className="h-4 w-4" />
               <span className="hidden sm:inline">Kirim</span>
             </button>

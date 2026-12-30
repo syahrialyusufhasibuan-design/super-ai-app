@@ -174,3 +174,68 @@ test('Penjaga privasi: Chat Utama menampilkan token OAuth, private key PEM, conn
 
   expect(errors).toEqual([]);
 });
+
+test('Penjaga privasi: mode ketat Satu Studio menampilkan pratinjau tersamar dan memblokir pengiriman', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  await page.goto(`${BASE}/?tab=satu`, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => {
+    localStorage.setItem(
+      'superai.settings.v1',
+      JSON.stringify({
+        provider: 'custom',
+        customBase: `${location.origin}/__mock/v1`,
+        customKey: 'kunci-uji',
+        customModel: 'model-uji',
+      }),
+    );
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+
+  const prompt = `Tulis caption promosi. Kunci API saya ${KUNCI}, email ${EMAIL}.`;
+  await page.getByTestId('satu-input').fill(prompt);
+
+  const peringatan = page.getByTestId('satu-privacy-warning');
+  await expect(peringatan).toBeVisible();
+
+  const pratinjau = page.getByTestId('satu-privacy-warning-preview');
+  await expect(pratinjau).toBeVisible();
+  await expect(pratinjau).toContainText('[KUNCI_API_SENSITIF]');
+  await expect(pratinjau).toContainText('[EMAIL_SENSITIF]');
+  await expect(pratinjau).not.toContainText(KUNCI);
+  await expect(pratinjau).not.toContainText(EMAIL);
+
+  await page.getByTestId('satu-privacy-warning-strict').check();
+  await expect(page.getByTestId('satu-run')).toBeDisabled();
+
+  expect(errors).toEqual([]);
+});
+
+test('Penjaga privasi: mode ketat Chat Utama menampilkan pratinjau tersamar dan memblokir pengiriman', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  await page.goto(`${BASE}/?tab=chat`, { waitUntil: 'networkidle' });
+
+  const input = page.getByPlaceholder('Tanya apa pun. Enter kirim, Shift+Enter baris baru.');
+  await input.fill(`Password saya: RahasiaSekali123, email ${EMAIL}, kunci ${KUNCI}.`);
+
+  const peringatan = page.getByTestId('privacy-warning');
+  await expect(peringatan).toBeVisible();
+
+  const pratinjau = page.getByTestId('privacy-warning-preview');
+  await expect(pratinjau).toBeVisible();
+  await expect(pratinjau).toContainText('[KATA_SANDI_SENSITIF]');
+  await expect(pratinjau).toContainText('[EMAIL_SENSITIF]');
+  await expect(pratinjau).toContainText('[KUNCI_API_SENSITIF]');
+  await expect(pratinjau).not.toContainText('RahasiaSekali123');
+  await expect(pratinjau).not.toContainText(EMAIL);
+  await expect(pratinjau).not.toContainText(KUNCI);
+
+  await page.getByTestId('privacy-warning-strict').check();
+  const kirim = page.locator('button.btn-primary').filter({ hasText: 'Kirim' });
+  await expect(kirim).toBeDisabled();
+
+  expect(errors).toEqual([]);
+});

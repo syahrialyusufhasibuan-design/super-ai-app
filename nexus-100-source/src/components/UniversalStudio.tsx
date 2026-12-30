@@ -134,6 +134,7 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
   const [err, setErr] = useState('');
   const [notice, setNotice] = useState('');
   const [preview, setPreview] = useState(false);
+  const [privacyBlockSend, setPrivacyBlockSend] = useState(false);
   const [copied, setCopied] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -188,6 +189,10 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
   const runText = async () => {
     const text = brief.trim();
     if (!text || loading) return;
+    if (privacyBlockSend && privacy.length > 0) {
+      setErr('Pengiriman diblokir karena data sensitif terdeteksi.');
+      return;
+    }
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setLoading(true);
@@ -254,6 +259,10 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
   };
 
   const utama = () => {
+    if (privacyBlockSend && privacy.length > 0) {
+      setErr('Pengiriman diblokir karena data sensitif terdeteksi.');
+      return;
+    }
     if (loading) {
       batal();
       return;
@@ -314,7 +323,7 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
             className="input mt-2 w-full resize-y text-sm leading-relaxed"
           />
 
-          <PrivacyNotice findings={privacy} testId="satu-privacy-warning" className="mt-3" />
+          <PrivacyNotice findings={privacy} testId="satu-privacy-warning" className="mt-3" text={brief} blockSend={privacyBlockSend} onBlockSendChange={setPrivacyBlockSend} />
 
           {tujuan.length > 0 && (
             <div data-testid="satu-handoff" className="mt-3 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3">
@@ -343,7 +352,7 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
               type="button"
               data-testid="satu-run"
               onClick={utama}
-              disabled={loading || !brief.trim()}
+              disabled={loading || !brief.trim() || (privacyBlockSend && privacy.length > 0)}
               className="btn btn-primary inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               {loading ? <Square className="h-4 w-4" /> : autoTarget ? <ArrowRight className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
