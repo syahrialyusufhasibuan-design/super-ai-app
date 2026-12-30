@@ -91,10 +91,8 @@ export default function ChatAiStudio({
     simpanKonv([c]);
     return [c];
   });
-  const [activeId, setActiveId] = useState<string>(() => {
-    const loaded = muatKonv();
-    return loaded.length ? loaded[0].id : '';
-  });
+  // Pakai percakapan pertama dari daftar yang baru dimuat; jangan baca localStorage dua kali.
+  const [activeId, setActiveId] = useState<string>(() => konvList[0]?.id ?? '');
   // pastikan activeId valid
   useEffect(() => {
     if (!konvList.some((c) => c.id === activeId) && konvList.length) {
@@ -230,16 +228,15 @@ export default function ChatAiStudio({
   };
 
   const hapus = (id: string) => {
-    setKonvList((prev) => {
-      const next = prev.filter((c) => c.id !== id);
-      if (next.length === 0) {
-        const c = convBaru();
-        setActiveId(c.id);
-        return [c];
-      }
-      if (activeId === id) setActiveId(next[0].id);
-      return next;
-    });
+    const next = konvList.filter((c) => c.id !== id);
+    if (next.length === 0) {
+      const c = convBaru();
+      setKonvList([c]);
+      setActiveId(c.id);
+      return;
+    }
+    setKonvList(next);
+    if (activeId === id) setActiveId(next[0].id);
   };
 
   return (
