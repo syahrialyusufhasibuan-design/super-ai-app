@@ -36,6 +36,8 @@ import { downloadReport, safeFileName } from '@/lib/file-io';
 import { useStudioUndo } from '@/lib/studio-undo';
 import type { PromptSeed, Settings } from '@/lib/types';
 import Markdown from './Markdown';
+import PrivacyNotice from './PrivacyNotice';
+import { scanPrivacy } from '@/lib/privacy-guard';
 
 interface Props {
   settings: Settings;
@@ -171,6 +173,7 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
 
   const autoTarget = tujuan.find((t) => BUTUH_STUDIO.has(t.tab)) ?? null;
   const artefak = useMemo(() => (out ? artefakHtml(out) : null), [out]);
+  const privacy = useMemo(() => scanPrivacy(brief), [brief]);
 
   const bukaStudio = (tab: Tab) => {
     const text = brief.trim();
@@ -310,6 +313,8 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
             placeholder="Contoh: buatkan aplikasi absensi warga, tulis caption promosi, atau buat poster kopi…"
             className="input mt-2 w-full resize-y text-sm leading-relaxed"
           />
+
+          <PrivacyNotice findings={privacy} testId="satu-privacy-warning" className="mt-3" />
 
           {tujuan.length > 0 && (
             <div data-testid="satu-handoff" className="mt-3 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3">

@@ -73,15 +73,20 @@ import { StudioUndoProvider } from '@/lib/studio-undo';
 import { WorkspaceExit, WorkspaceNav } from '@/components/WorkspaceNav';
 import { routePrompt } from '@/lib/router';
 import { clearShareHash, consumeShare, TAB_FOR_SHARE, type ShareImport } from '@/lib/share';
-import { onGagalMenyimpan, peringatanGagalMenyimpan } from '@/lib/store';
+import { onGagalMenyimpan, peringatanGagalMenyimpan, uid } from '@/lib/store';
+import { flushOfflineQueue } from '@/lib/offline-queue';
+import { streamChat } from '@/lib/client';
 import { hapusHasilLamaSimpanan, hitungHasilStudio } from '@/lib/studio-save';
 import { loadSideChatOpenPref, saveSideChatOpenPref } from '@/lib/side-chat';
 import { pasangPenjagaError } from '@/lib/error-watch';
 import { bolehTinggalkanPanel } from '@/lib/admin-guard';
 import { useActiveProfile, useConversations, useSettings, useStatus } from '@/lib/hooks';
 import { useTabHistory } from '@/lib/use-tab-history';
-import type { PromptSeed } from '@/lib/types';
+import type { PromptSeed, Source } from '@/lib/types';
 import type { StudioModule } from '@/lib/studio-catalog';
+
+/** Tab yang memakai komponen studio yang sama dengan tab lain berbagi satu riwayat versi. */
+const HISTORY_STUDIO: Partial<Record<Tab, string>> = { vibecoding: 'aicode' };
 
 export default function Home() {
   const [tab, setTab] = useState<Tab>('home');
@@ -101,6 +106,83 @@ export default function Home() {
   const convs = useConversations('chat', profileId);
   const { status, cooldown, setCooldownFor } = useStatus(settings);
   useTabHistory(tab, setTab);
+
+  // Antrean offline: kirim permintaan chat yang menunggu begitu koneksi kembali, dari tab mana pun.
+  const mutateConv = convs.mutate;
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const flush = async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const summary = await flushOfflineQueue(async (item) => {
+        let text = '';
+        let provider: string | undefined;
+        let sources: Source[] | undefined;
+        let gagal = '';
+        let jaringan = false;
+        try {
+          await streamChat(
+            item.body,
+            {
+              onMeta: (m) => {
+                provider = m.provider;
+                sources = m.sources;
+              },
+              onDelta: (t) => {
+                text += t;
+              },
+              onDone: (done) => {
+                if (done?.provider) provider = done.provider;
+              },
+              onError: (msg) => {
+                gagal = msg;
+              },
+            },
+            new AbortController().signal,
+          );
+        } catch (e) {
+          jaringan = true;
+          gagal = e instanceof Error ? e.message : 'Koneksi ke AI terputus.';
+        }
+        if (gagal) return { ok: false, error: gagal, network: jaringan };
+        if (!alive) return { ok: true, text, provider, sources };
+        mutateConv(item.conversationId, (c) => ({
+          ...c,
+          messages: [
+            ...c.messages,
+            {
+              id: uid(),
+              role: 'assistant',
+              content: text || '(jawaban kosong — coba kirim ulang)',
+              mode: item.body.mode,
+              ts: Date.now(),
+              provider,
+              sources,
+            },
+          ],
+        }));
+        return { ok: true, text, provider, sources };
+      });
+      // Masih ada sisa karena gangguan jaringan walau status online: coba lagi sebentar lagi.
+      if (alive && summary.remaining > 0 && summary.failed === 0 && typeof navigator !== 'undefined' && navigator.onLine !== false) {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => void flush(), 15_000);
+      }
+    };
+
+    void flush();
+    const onOnline = () => {
+      if (timer) clearTimeout(timer);
+      void flush();
+    };
+    window.addEventListener('online', onOnline);
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [mutateConv]);
 
   // Pindah tab lewat navigasi utama lewat penjaga Panel Admin (perubahan belum disimpan).
   const gantiTab = useCallback(
@@ -418,7 +500,7 @@ export default function Home() {
           {tab === 'ads' && <AdsStudio settings={settings} {...seedProps} onOpenVideo={(text) => { setTab('video'); setSeed({ text, at: Date.now(), mode: 'video' }); }} />}
           {tab === 'image' && <ImageStudio settings={settings} onQuota={setCooldownFor} {...seedProps} />}
           {tab === 'photo' && <PhotoStudio settings={settings} {...seedProps} />}
-          {tab === 'database' && <DatabaseStudio />}
+          {tab === 'database' && <DatabaseStudio {...seedProps} />}
           {tab === 'app' && <AppStudio settings={settings} onQuota={setCooldownFor} {...seedProps} />}
           {tab === 'website' && <AppStudio settings={settings} onQuota={setCooldownFor} preset="website" {...seedProps} />}
           {tab === 'tiens' && <TiensStudio settings={settings} onQuota={setCooldownFor} />}
@@ -552,7 +634,10 @@ export default function Home() {
           {tab === 'notes' && <NoteStudio {...seedProps} />}
           {tab === 'settings' && <SettingsPanel settings={settings} onUpdate={update} profileId={profileId} onProfileChange={switchProfile} />}
         </div>
-        <StudioHistoryBar studio={tab} onRestored={() => setStudioRevision((n) => n + 1)} />
+        <StudioHistoryBar
+          studio={HISTORY_STUDIO[tab] ?? tab}
+          onRestored={() => setStudioRevision((n) => n + 1)}
+        />
         <StudioSendBar />
       </main>
 

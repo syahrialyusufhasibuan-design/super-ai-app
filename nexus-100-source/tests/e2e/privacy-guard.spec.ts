@@ -1,0 +1,95 @@
+import { test, expect } from '@playwright/test';
+
+const BASE = process.env.SUPERAI_URL ?? 'http://127.0.0.1:54499';
+const KUNCI = 'sk-proj-AbCdEfGhIjKlMnOpQrStUvWx1234';
+const EMAIL = 'budi@contoh.com';
+const DB_URL = 'postgres://admin:rahasia123@db.contoh.com:5432/toko';
+const REKENING = '8800112233445566';
+
+test('Penjaga privasi: Satu Studio memperingatkan dan menyamarkan kunci API serta email sebelum memanggil AI', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  const jawaban = '# Hasil\n\nCaption dari penyedia tiruan.';
+  const sse = [
+    `data: ${JSON.stringify({ choices: [{ delta: { content: jawaban } }] })}`,
+    '',
+    'data: [DONE]',
+    '',
+    '',
+  ].join('\n');
+  let badan = '';
+  await page.route('**/__mock/v1/chat/completions', async (route) => {
+    badan += route.request().postData() ?? '';
+    await route.fulfill({ status: 200, contentType: 'text/event-stream; charset=utf-8', body: sse });
+  });
+
+  await page.goto(`${BASE}/?tab=satu`, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => {
+    localStorage.setItem(
+      'superai.settings.v1',
+      JSON.stringify({
+        provider: 'custom',
+        customBase: `${location.origin}/__mock/v1`,
+        customKey: 'kunci-uji',
+        customModel: 'model-uji',
+      }),
+    );
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+
+  const prompt = `Tulis 3 caption promosi Instagram untuk kedai kopi. Kunci API saya ${KUNCI}, email saya ${EMAIL}, database ${DB_URL}, dan rekening saya ${REKENING}.`;
+  await page.getByTestId('satu-input').fill(prompt);
+
+  const peringatan = page.getByTestId('satu-privacy-warning');
+  await expect(peringatan).toBeVisible();
+  await expect(peringatan).toContainText('kunci API');
+  await expect(peringatan).toContainText('email');
+  await expect(peringatan).toContainText('connection string database');
+  await expect(peringatan).toContainText('nomor rekening');
+
+  const tombol = page.getByTestId('satu-run');
+  await expect(tombol).toContainText('Kerjakan di sini');
+  await tombol.click();
+  await expect(page.getByTestId('satu-output')).toContainText('Caption dari penyedia tiruan.');
+
+  // Isi yang benar-benar dikirim ke penyedia sudah disamarkan.
+  expect(badan).not.toContain(KUNCI);
+  expect(badan).not.toContain(EMAIL);
+  expect(badan).not.toContain(DB_URL);
+  expect(badan).not.toContain(REKENING);
+  expect(badan).toContain('[KUNCI_API_SENSITIF]');
+  expect(badan).toContain('[EMAIL_SENSITIF]');
+  expect(badan).toContain('[CONNECTION_STRING_SENSITIF]');
+  expect(badan).toContain('[REK_BANK_SENSITIF]');
+  expect(badan).toContain('caption promosi Instagram');
+
+  expect(errors).toEqual([]);
+});
+
+test('Penjaga privasi: Chat Utama memperingatkan data sensitif di prompt dan lampiran', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  await page.goto(`${BASE}/?tab=chat`, { waitUntil: 'networkidle' });
+
+  // Prompt berisi kata sandi dan nomor telepon.
+  await page
+    .getByPlaceholder('Tanya apa pun. Enter kirim, Shift+Enter baris baru.')
+    .fill('Password saya: RahasiaSekali123 dan nomor saya 081234567890.');
+  const peringatan = page.getByTestId('privacy-warning');
+  await expect(peringatan).toBeVisible();
+  await expect(peringatan).toContainText('kata sandi');
+  await expect(peringatan).toContainText('nomor telepon');
+
+  // Lampiran teks berisi email dan kata sandi ikut terdeteksi.
+  await page.locator('input[aria-label="Pilih berkas lampiran"]').first().setInputFiles({
+    name: 'catatan.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(`Kontak: siti@contoh.com\npassword: S3cr3tBanget`),
+  });
+  await expect(peringatan).toContainText('email');
+  await expect(page.getByText('catatan.txt').first()).toBeVisible();
+
+  expect(errors).toEqual([]);
+});

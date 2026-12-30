@@ -1,11 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleStop, Loader2, MessageCircle, Plus, Send, Trash2 } from 'lucide-react';
 import { Markdown } from './Markdown';
+import PrivacyNotice from './PrivacyNotice';
+import { scanPrivacy } from '@/lib/privacy-guard';
 import { buildApiMessages, streamChat } from '@/lib/client';
 import { usePromptSeed } from '@/lib/hooks';
 import { uid } from '@/lib/store';
+import { recordStudioHistory, registerStudioHistoryAdapter } from '@/lib/studio-save';
 import { useStudioSendResult } from '@/components/SendToServiceBar';
 import type { PromptSeed, Settings, UIMessage } from '@/lib/types';
 
@@ -108,14 +111,41 @@ export default function ChatAiStudio({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [provider, setProvider] = useState('');
+  const privacy = useMemo(() => scanPrivacy(draft), [draft]);
   const abortRef = useRef<AbortController | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
   usePromptSeed(seed, (text) => setDraft(text), onSeedApplied);
 
-  // simpan setiap perubahan
+  // Chat AI menyimpan percakapannya sendiri; daftarkan cara baca/tulis untuk riwayat versi.
+  useEffect(
+    () =>
+      registerStudioHistoryAdapter(STORE, {
+        read: () => {
+          try {
+            return localStorage.getItem(STORE_KEY);
+          } catch {
+            return null;
+          }
+        },
+        write: (data) => {
+          try {
+            localStorage.setItem(STORE_KEY, data);
+          } catch {
+            /* ignore */
+          }
+        },
+      }),
+    [],
+  );
+
+  // simpan setiap perubahan; versi sebelumnya dicatat agar bisa di-undo
+  const snapRef = useRef<string | null>(null);
   useEffect(() => {
+    const snap = JSON.stringify(konvList);
     simpanKonv(konvList);
+    if (snapRef.current !== null && snapRef.current !== snap) recordStudioHistory(STORE, snapRef.current);
+    snapRef.current = snap;
   }, [konvList]);
 
   useEffect(() => {
@@ -325,6 +355,12 @@ export default function ChatAiStudio({
               </p>
             )}
           </div>
+
+          {privacy.length > 0 && (
+            <div className="mx-5 mb-2">
+              <PrivacyNotice findings={privacy} testId="chatai-privacy-warning" />
+            </div>
+          )}
 
           {error && (
             <p role="alert" className="mx-5 mb-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">

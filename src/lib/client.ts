@@ -1,4 +1,5 @@
 import type { Attachment, ChatRequest, ModeId, PanelShot, Settings, Source, UIMessage } from './types';
+import type { PrivacyFinding } from './privacy-guard';
 import type { ModelInfo } from './models';
 import { KODE_KUOTA_HABIS, pakaiKuotaAi, pesanKuotaHabis } from './plan';
 
@@ -21,7 +22,7 @@ export interface StreamDone {
 }
 
 export interface StreamHandlers {
-  onMeta?: (meta: { provider: string; providerId: string; sources: Source[]; mode: ModeId; panel?: PanelShot[] }) => void;
+  onMeta?: (meta: { provider: string; providerId: string; sources: Source[]; mode: ModeId; panel?: PanelShot[]; privacy?: PrivacyFinding[] }) => void;
   /** Panel Super Mode: satu acara per model yang selesai. */
   onPanel?: (shot: PanelShot) => void;
   /** Keterangan sementara (status progres) sebelum jawaban tiba. */

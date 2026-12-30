@@ -6,6 +6,8 @@ import { useStudioSendResult } from './SendToServiceBar';
 import { WorkspaceAttachmentDock } from '@/components/WorkspaceAttachments';
 import AttachmentUseButton from '@/components/AttachmentUseButton';
 import { useStudioUndo } from '@/lib/studio-undo';
+import { usePromptSeed } from '@/lib/hooks';
+import type { PromptSeed } from '@/lib/types';
 
 type DbEngine = 'mysql' | 'sqlite';
 
@@ -35,7 +37,13 @@ interface QueryResult {
 
 const PAGE_SIZE = 50;
 
-export default function DatabaseStudio() {
+export default function DatabaseStudio({
+  seed,
+  onSeedApplied,
+}: {
+  seed?: PromptSeed | null;
+  onSeedApplied?: () => void;
+}) {
   const [config, setConfig] = useState<DbConfig>({ engine: 'mysql', host: 'localhost', port: '3306', user: 'root', password: '', database: '', file: '' });
   const [connected, setConnected] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -55,6 +63,18 @@ export default function DatabaseStudio() {
   const [showSql, setShowSql] = useState(false);
   const [databases, setDatabases] = useState<string[]>([]);
   const { pushUndo } = useStudioUndo();
+
+  // Permintaan dari Satu Studio / dasbor dimuat ke kotak SQL dan konsol dibuka.
+  usePromptSeed(
+    seed,
+    (text) => {
+      setSql(text);
+      setShowSql(true);
+      setError('');
+      setNote('Permintaan dari Satu Studio dimuat ke kotak SQL. Hubungkan database dulu, lalu tekan Jalankan.');
+    },
+    onSeedApplied,
+  );
 
   useStudioSendResult({
     studio: 'database',
@@ -311,6 +331,11 @@ export default function DatabaseStudio() {
 
           {error && <p className="mb-3 rounded-xl bg-rose-500/10 p-2 text-xs text-rose-200">{error}</p>}
           {note && <p className="mb-3 rounded-xl bg-emerald-500/10 p-2 text-xs text-emerald-200">{note}</p>}
+          {!connected && sql.trim() && (
+            <div data-testid="database-request" className="mb-3 rounded-xl border border-sky-500/20 bg-sky-500/5 p-3 text-xs text-sky-100">
+              <span className="text-sky-300">Permintaan dari Satu Studio:</span> <span className="whitespace-pre-wrap">{sql}</span>
+            </div>
+          )}
 
           {/* Connection form */}
           {!connected ? (

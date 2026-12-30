@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AtSign,
   ArrowRight,
@@ -21,11 +21,14 @@ import {
   Send,
   Sparkles,
   Volume2,
+  WifiOff,
   VolumeX,
   Wand2,
   X,
 } from 'lucide-react';
 import Markdown from './Markdown';
+import PrivacyNotice from './PrivacyNotice';
+import { mergePrivacyFindings, scanPrivacy, type PrivacyFinding } from '@/lib/privacy-guard';
 import { AGENTS, MODES } from '@/lib/modes';
 import { routePrompt, TAB_LABEL } from '@/lib/router';
 import { buildApiMessages, enhancePrompt, streamChat, type ProviderSkipped } from '@/lib/client';
@@ -37,7 +40,8 @@ import { memoryPrompt } from '@/lib/nexus';
 import { activeEmployeePrompt, loadEmployeeState, roleById } from '@/lib/employees';
 import { activeProfileId } from '@/lib/profiles';
 import type { Tab } from './Sidebar';
-import type { Conversation, ModeId, PanelShot, Settings, Source, UIMessage } from '@/lib/types';
+import { enqueueChat, queuedForConversation, subscribeOfflineQueue } from '@/lib/offline-queue';
+import type { ChatRequest, Conversation, ModeId, PanelShot, Settings, Source, UIMessage } from '@/lib/types';
 
 /** Chip yang selalu terlihat; sisanya masuk dropdown "Ahli lain" agar header tetap satu baris. */
 const MODE_CORE: ModeId[] = ['chat', 'coding', 'builder', 'research', 'agent', 'super'];
@@ -73,6 +77,8 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
   const [note, setNote] = useState('');
   const [skipped, setSkipped] = useState<ProviderSkipped[]>([]);
   const [lampiranWarning, setLampiranWarning] = useState('');
+  const [serverPrivacy, setServerPrivacy] = useState<PrivacyFinding[]>([]);
+  const [queuedCount, setQueuedCount] = useState(0);
   const [error, setError] = useState('');
   const { attachments: files, setAttachments } = useWorkspaceAttachments();
   const [useSearch, setUseSearch] = useState(false);
@@ -117,7 +123,15 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     setNote('');
     setSkipped([]);
     setLampiranWarning('');
+    setServerPrivacy([]);
     setError('');
+  }, [conv.id]);
+
+  // Antrean offline: tampilkan jumlah permintaan percakapan ini yang menunggu dikirim.
+  useEffect(() => {
+    const sync = () => setQueuedCount(queuedForConversation(conv.id).length);
+    sync();
+    return subscribeOfflineQueue(sync);
   }, [conv.id]);
 
   // Prompt bawaan dari dasbor: isi textarea (dan mode-nya bila masih di panel chat), lalu minta induk melupakannya.
@@ -155,9 +169,25 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     }
   };
 
+  /** Susun badan permintaan untuk riwayat tertentu; dipakai saat kirim langsung dan saat antre offline. */
+  const requestBody = (history: UIMessage[]): ChatRequest => ({
+    messages: buildApiMessages(history),
+    mode,
+    settings,
+    attachments: history[history.length - 1]?.attachments,
+    memory: [activeEmployeePrompt(), memoryPrompt()].filter(Boolean).join('\n\n') || undefined,
+    useSearch: useSearch || MODES.find((m) => m.id === mode)?.search,
+  });
+
+  /** Simpan permintaan ke antrean offline agar dikirim otomatis saat koneksi kembali. */
+  const queueOffline = (history: UIMessage[]): boolean => {
+    const ok = enqueueChat({ id: uid(), conversationId: conv.id, body: requestBody(history), createdAt: Date.now() });
+    if (!ok) setError('Permintaan tidak bisa diantrekan: penyimpanan peramban penuh atau diblokir.');
+    return ok;
+  };
+
   /** Mengirim riwayat ke server dan menempelkan jawabannya. Riwayat selalu dihitung dari state terbaru agar tidak ada pesan ganda. */
   const run = async (history: UIMessage[]) => {
-    const last = history[history.length - 1];
     setError('');
     setBusy(true);
     setStream('');
@@ -165,6 +195,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     setPanel([]);
     setNote('');
     setSkipped([]);
+    setServerPrivacy([]);
 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -174,19 +205,13 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
 
     try {
       await streamChat(
-        {
-          messages: buildApiMessages(history),
-          mode,
-          settings,
-          attachments: last.attachments,
-          memory: [activeEmployeePrompt(), memoryPrompt()].filter(Boolean).join('\n\n') || undefined,
-          useSearch: useSearch || MODES.find((m) => m.id === mode)?.search,
-        },
+        requestBody(history),
         {
           onMeta: (m) => {
             info = { provider: m.provider, sources: m.sources };
             setMeta(info);
             onProvider(m.provider);
+            if (m.privacy?.length) setServerPrivacy(m.privacy);
           },
           onPanel: (shot) => {
             shots = [...shots.filter((s) => s.index !== shot.index), shot].sort((a, b) => a.index - b.index);
@@ -228,7 +253,12 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
         ctrl.signal,
       );
     } catch (e) {
-      if ((e as Error)?.name !== 'AbortError') setError(e instanceof Error ? e.message : 'Koneksi ke AI terputus.');
+      if ((e as Error)?.name !== 'AbortError') {
+        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        // Koneksi putus tepat saat mengirim: antrekan permintaan agar berjalan otomatis nanti.
+        if (offline && !acc) queueOffline(history);
+        else setError(e instanceof Error ? e.message : 'Koneksi ke AI terputus.');
+      }
     } finally {
       setBusy(false);
     }
@@ -255,6 +285,10 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     mutate(conv.id, (c) => ({ ...c, messages: history, title: c.messages.length ? c.title : titleFrom(user.content) }));
     setDraft('');
     setAttachments([]);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      queueOffline(history);
+      return;
+    }
     await run(history);
   };
 
@@ -344,6 +378,10 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
   };
 
   const isEmpty = conv.messages.length === 0 && !stream;
+  const privacy = useMemo(
+    () => mergePrivacyFindings(scanPrivacy([draft, ...files.map((f) => f.text ?? '')].join('\n')), serverPrivacy),
+    [draft, files, serverPrivacy],
+  );
 
   const chatModes = MODES.filter((m) => m.kind === 'chat');
   const modeUtama = chatModes.filter((m) => MODE_CORE.includes(m.id));
@@ -634,6 +672,27 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
           </div>
         )}
       </div>
+
+      {privacy.length > 0 && (
+        <div className="px-4 pb-2">
+          <PrivacyNotice findings={privacy} />
+        </div>
+      )}
+
+      {queuedCount > 0 && (
+        <div className="px-4 pb-2">
+          <p
+            role="status"
+            data-testid="offline-queue-notice"
+            className="flex items-start gap-2 rounded-xl border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-[11px] leading-relaxed text-sky-200"
+          >
+            <WifiOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              Antrean offline: {queuedCount} permintaan menunggu dikirim. Permintaan berjalan otomatis setelah koneksi kembali.
+            </span>
+          </p>
+        </div>
+      )}
 
       {files.length > 0 && (
         <div className="flex flex-wrap gap-2 px-4 pb-2">

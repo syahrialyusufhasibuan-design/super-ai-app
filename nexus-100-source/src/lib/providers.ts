@@ -8,6 +8,7 @@ import { normalizeAnthropicModel } from './anthropic-models';
 import { KILO_BASE, DEFAULT_KILO_MODEL, normalizeKiloModel } from './kilo';
 import type { Settings, Source } from './types';
 import { pakaiKuotaAi, pesanKuotaHabis } from './plan';
+import { mergePrivacyFindings, redactPrivacy, type PrivacyFinding } from './privacy-guard';
 
 export { KILO_BASE, DEFAULT_KILO_MODEL };
 
@@ -65,6 +66,30 @@ export interface Cfg {
   maxTokens: number;
   /** Jawaban pendek & pasti (loop agen): penalaran model gratis ditekan agar tidak kehabisan anggaran jawaban. */
   lean?: boolean;
+}
+
+/** Samarkan data sensitif di semua pesan sebelum dikirim ke penyedia AI. */
+export function redactMessagesForAi(messages: Msg[]): { messages: Msg[]; findings: PrivacyFinding[] } {
+  const findings: PrivacyFinding[] = [];
+  const out = messages.map((m) => {
+    if (typeof m.content === 'string') {
+      const result = redactPrivacy(m.content);
+      if (!result.findings.length) return m;
+      findings.push(...result.findings);
+      return { ...m, content: result.text };
+    }
+    let changed = false;
+    const content = m.content.map((p) => {
+      if (p.type !== 'text') return p;
+      const result = redactPrivacy(p.text);
+      if (!result.findings.length) return p;
+      changed = true;
+      findings.push(...result.findings);
+      return { ...p, text: result.text };
+    });
+    return changed ? { ...m, content } : m;
+  });
+  return { messages: out, findings: mergePrivacyFindings(findings) };
 }
 export type Gen = (messages: Msg[], cfg: Cfg, signal?: AbortSignal) => AsyncGenerator<string>;
 
@@ -789,6 +814,8 @@ export interface PreparedChat {
   messages: Msg[];
   cfg: Cfg;
   sources: Source[];
+  /** Data sensitif yang disamarkan dari pesan sebelum dikirim ke penyedia. */
+  privacy: PrivacyFinding[];
 }
 
 /**
@@ -838,7 +865,10 @@ export async function prepareChat(opts: {
   spec?: string;
 }): Promise<PreparedChat> {
   const settings = await mesinLokalOtomatis(withDefaults(opts.settings));
-  let messages = opts.messages;
+  // Penjaga privasi: samarkan kunci API, kata sandi, dan data pribadi sebelum pencarian web
+  // maupun pengiriman ke penyedia AI.
+  const redacted = redactMessagesForAi(opts.messages);
+  let messages = redacted.messages;
   let sources: Source[] = [];
 
   const last = [...messages].reverse().find((m) => m.role === 'user');
@@ -881,6 +911,7 @@ export async function prepareChat(opts: {
     messages: runs[0].vision ? messages : stripImages(messages),
     cfg: { temperature: settings.temperature, maxTokens: settings.maxTokens, lean: opts.lean },
     sources,
+    privacy: redacted.findings,
   };
 }
 
@@ -906,11 +937,14 @@ export async function quickText(
 ): Promise<string> {
   if (signal?.aborted) throw new Error('Permintaan AI dibatalkan.');
   const settings = withDefaults(settingsIn);
+  // Penjaga privasi untuk semua studio yang memakai quickText langsung dari peramban.
+  const safePrompt = redactPrivacy(prompt).text;
+  const safeSystem = system ? redactPrivacy(system).text : undefined;
   const messages: Msg[] = [
-    ...(system ? [{ role: 'system' as Role, content: system }] : []),
-    { role: 'user' as Role, content: prompt },
+    ...(safeSystem ? [{ role: 'system' as Role, content: safeSystem }] : []),
+    { role: 'user' as Role, content: safePrompt },
   ];
-  const key = { prompt, system };
+  const key = { prompt: safePrompt, system: safeSystem };
   const hit = cacheGet('quick', key);
   if (hit) return hit;
 

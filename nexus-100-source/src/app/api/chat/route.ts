@@ -126,6 +126,7 @@ export async function POST(req: NextRequest) {
             sources: prepared.sources,
             mode,
             alternates: prepared.candidates.length - 1,
+            privacy: prepared.privacy,
             panel: mode === 'super' ? [] : undefined,
           }),
         );

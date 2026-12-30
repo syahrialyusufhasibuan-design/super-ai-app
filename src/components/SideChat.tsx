@@ -1,7 +1,9 @@
 'use client';
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { CircleStop, Copy, FileText, FolderOpen, Loader2, MessageSquare, Paperclip, Send, Sparkles, Trash2, X } from 'lucide-react';
 import Markdown from './Markdown';
+import PrivacyNotice from './PrivacyNotice';
+import { scanPrivacy } from '@/lib/privacy-guard';
 import { buildApiMessages, streamChat } from '@/lib/client';
 import { ATTACHMENT_LIMITS, attachmentName, filesFromDataTransfer, mergeAttachments, readAttachments, toChatAttachments, type PickedAttachment } from '@/lib/attachments';
 import { memoryPrompt } from '@/lib/nexus';
@@ -56,6 +58,10 @@ export default function SideChat({ open, onClose, settings, onQuota, tab }: Prop
   const scroller = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const folderInput = useRef<HTMLInputElement | null>(null);
+  const privacy = useMemo(
+    () => scanPrivacy([draft, ...lampiran.map((item) => (item.text ?? '').slice(0, 50_000))].join('\n')),
+    [draft, lampiran],
+  );
 
   useEffect(() => {
     setMessages(loadSideChat());
@@ -412,6 +418,7 @@ export default function SideChat({ open, onClose, settings, onQuota, tab }: Prop
             })}
           </div>
         )}
+        <PrivacyNotice findings={privacy} testId="sidechat-privacy-warning" className="mb-2" />
         {lampiranWarning && (
           <p className="mb-2 whitespace-pre-line rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-200">
             Sebagian lampiran dilewati: {lampiranWarning}

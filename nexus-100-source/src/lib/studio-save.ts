@@ -132,6 +132,59 @@ function simpanVersiSebelumnya(studio: string, data: string, at: number): void {
   writeHistory(map);
 }
 
+/**
+ * Catat data lama sebagai versi sebelumnya di riwayat, tanpa mengubah hasil studio.
+ * Dipakai studio yang menyimpan hasilnya sendiri di kunci localStorage lain.
+ */
+export function recordStudioHistory(studio: string, data: string, at?: number): void {
+  if (!data) return;
+  const map = readHistory();
+  if (map[studio]?.[0]?.data === data) return;
+  simpanVersiSebelumnya(studio, data, at ?? Date.now());
+  beritahuHasil(studio);
+}
+
+/** Cara baca/tulis hasil untuk studio yang menyimpan datanya sendiri (mis. Chat AI, Studio Kode AI). */
+export interface StudioHistoryAdapter {
+  /** Data hasil saat ini dengan format yang sama seperti yang dicatat ke riwayat. */
+  read: () => string | null;
+  /** Tulis data yang dipulihkan/di-undo ke penyimpanan milik studio. */
+  write: (data: string) => void;
+}
+
+const adapters = new Map<string, StudioHistoryAdapter>();
+
+/** Daftarkan adaptor penyimpanan studio; kembalikan fungsi pelepas. */
+export function registerStudioHistoryAdapter(studio: string, adapter: StudioHistoryAdapter): () => void {
+  adapters.set(studio, adapter);
+  return () => {
+    if (adapters.get(studio) === adapter) adapters.delete(studio);
+  };
+}
+
+function hasilSaatIni(studio: string, adapter: StudioHistoryAdapter | undefined): string | null {
+  if (adapter) {
+    try {
+      return adapter.read();
+    } catch {
+      return null;
+    }
+  }
+  return readStore().find((r) => r.studio === studio)?.data ?? null;
+}
+
+function tulisHasil(studio: string, data: string, adapter: StudioHistoryAdapter | undefined): void {
+  if (adapter) {
+    try {
+      adapter.write(data);
+    } catch {
+      /* abaikan — riwayat sudah diperbarui */
+    }
+    return;
+  }
+  writeStore(readStore().filter((r) => r.studio !== studio).concat({ studio, data, at: Date.now() }));
+}
+
 /** Riwayat versi hasil studio (terbaru dulu) yang tersimpan di perangkat. */
 export function loadStudioHistory(studio: string): StudioVersion[] {
   return readHistory()[studio] ?? [];
@@ -151,7 +204,7 @@ export function undoStudioResult(studio: string): string | null {
   if (nextList.length) map[studio] = nextList;
   else delete map[studio];
   writeHistory(map);
-  writeStore(readStore().filter((r) => r.studio !== studio).concat({ studio, data: prev.data, at: Date.now() }));
+  tulisHasil(studio, prev.data, adapters.get(studio));
   beritahuHasil(studio);
   return prev.data;
 }
@@ -165,15 +218,16 @@ export function restoreStudioVersion(studio: string, index: number): string | nu
   const list = map[studio] ?? [];
   const target = list[index];
   if (!target) return null;
-  const current = readStore().find((r) => r.studio === studio);
+  const adapter = adapters.get(studio);
+  const current = hasilSaatIni(studio, adapter);
   const nextList = list.filter((_, i) => i !== index);
-  if (current && current.data && current.data !== target.data && current.data.length <= MAX_VERSION_BYTES) {
-    nextList.unshift({ at: current.at || Date.now(), data: current.data });
+  if (current && current !== target.data && current.length <= MAX_VERSION_BYTES) {
+    nextList.unshift({ at: Date.now(), data: current });
   }
   if (nextList.length) map[studio] = nextList;
   else delete map[studio];
   writeHistory(map);
-  writeStore(readStore().filter((r) => r.studio !== studio).concat({ studio, data: target.data, at: Date.now() }));
+  tulisHasil(studio, target.data, adapter);
   beritahuHasil(studio);
   return target.data;
 }

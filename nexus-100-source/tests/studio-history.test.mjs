@@ -48,6 +48,8 @@ const {
   undoStudioResult,
   restoreStudioVersion,
   hapusHasilLamaSimpanan,
+  recordStudioHistory,
+  registerStudioHistoryAdapter,
   MAX_VERSIONS_PER_STUDIO,
 } = await import('../src/lib/studio-save.ts');
 
@@ -115,4 +117,47 @@ test('Riwayat: hapus semua hasil ikut membersihkan riwayat', () => {
   hapusHasilLamaSimpanan();
   assert.equal(loadStudioResult('ads'), null);
   assert.equal(loadStudioHistory('ads').length, 0);
+});
+
+test('Riwayat: recordStudioHistory mencatat versi lama tanpa menulis hasil utama', () => {
+  store.clear();
+  recordStudioHistory('chatai', 'Percakapan lama');
+  recordStudioHistory('chatai', 'Percakapan lama');
+  assert.equal(loadStudioResult('chatai'), null);
+  assert.deepEqual(loadStudioHistory('chatai').map((v) => v.data), ['Percakapan lama']);
+  recordStudioHistory('chatai', '');
+  assert.deepEqual(loadStudioHistory('chatai').map((v) => v.data), ['Percakapan lama']);
+});
+
+test('Riwayat: adaptor penyimpanan sendiri dipakai untuk undo dan pulihkan', () => {
+  store.clear();
+  let milikSendiri = 'Isi B';
+  let ditulis = [];
+  const lepas = registerStudioHistoryAdapter('aicode', {
+    read: () => milikSendiri,
+    write: (data) => {
+      milikSendiri = data;
+      ditulis.push(data);
+    },
+  });
+  try {
+    recordStudioHistory('aicode', 'Isi A');
+    assert.equal(undoStudioResult('aicode'), 'Isi A');
+    assert.equal(milikSendiri, 'Isi A');
+    assert.deepEqual(ditulis, ['Isi A']);
+    // Hasil utama di penyimpanan umum tidak tersentuh.
+    assert.equal(loadStudioResult('aicode'), null);
+    assert.equal(loadStudioHistory('aicode').length, 0);
+
+    recordStudioHistory('aicode', 'Isi X');
+    recordStudioHistory('aicode', 'Isi Y');
+    assert.deepEqual(loadStudioHistory('aicode').map((v) => v.data), ['Isi Y', 'Isi X']);
+    assert.equal(milikSendiri, 'Isi A');
+    assert.equal(restoreStudioVersion('aicode', 1), 'Isi X');
+    assert.equal(milikSendiri, 'Isi X');
+    // Hasil saat ini (Isi A) dicatat ke riwayat agar pemulihan bisa dibatalkan.
+    assert.deepEqual(loadStudioHistory('aicode').map((v) => v.data), ['Isi A', 'Isi Y']);
+  } finally {
+    lepas();
+  }
 });

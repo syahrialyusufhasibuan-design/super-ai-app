@@ -50,7 +50,14 @@ export default function PhotoStudio({ settings, seed, onSeedApplied }: { setting
         : '',
   });
 
-  usePromptSeed(seed, () => setError('Modul ini bekerja pada foto, bukan teks. Pilih foto lewat tombol Lampiran di atas, lalu atur putar, potong, ukuran, dan cahaya.'), onSeedApplied);
+  usePromptSeed(
+    seed,
+    (text) =>
+      setError(
+        `Permintaan dari Satu Studio: «${text}». Modul ini bekerja pada foto, bukan teks. Pilih foto lewat tombol Lampiran di atas, lalu atur putar, potong, ukuran, dan cahaya.`,
+      ),
+    onSeedApplied,
+  );
 
   const muat = async (dataUrl: string, name: string) => {
     if (loadingRef.current) return;

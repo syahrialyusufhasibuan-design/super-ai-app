@@ -21,6 +21,7 @@ import { barisKeXlsx, kantorKeBaris } from '@/lib/office-doc';
 import { matchesFileTypeStudio, studioExtension, type FileTypeStudioDef } from '@/lib/file-type-studios';
 import type { PromptSeed } from '@/lib/types';
 import { useStudioUndo } from '@/lib/studio-undo';
+import { usePromptSeed } from '@/lib/hooks';
 
 interface Hasil extends ForgeResult {
   id: string;
@@ -62,8 +63,18 @@ export function buatSqlAccess(namaTabel: string, rows: string[][]): string {
   return lines.join('\n');
 }
 
-function AccessStudio({ def }: { def: FileTypeStudioDef }) {
+function AccessStudio({
+  def,
+  seed,
+  onSeedApplied,
+}: {
+  def: FileTypeStudioDef;
+  seed?: PromptSeed | null;
+  onSeedApplied?: () => void;
+}) {
   const { attachments } = useWorkspaceAttachments();
+  const [permintaan, setPermintaan] = useState('');
+  usePromptSeed(seed, setPermintaan, onSeedApplied);
   const matches = useMemo(() => attachments.filter((item) => matchesFileTypeStudio(def, item.file)), [attachments, def]);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const { pushUndo } = useStudioUndo();
@@ -167,6 +178,11 @@ function AccessStudio({ def }: { def: FileTypeStudioDef }) {
       <header className="shrink-0 border-b border-white/5 px-4 py-3">
         <h2 className="flex items-center gap-2 text-xl font-bold text-white"><Database className="h-5 w-5 text-cyan-300" /> {def.label}</h2>
         <p className="mt-1 text-xs text-zinc-400">Berkas ACCDB/MDB diperiksa; tabel CSV/Excel/JSON diubah menjadi skrip SQL Access, CSV, atau XLSX. Semua diproses di perangkat.</p>
+        {permintaan.trim() && (
+          <p data-testid="filetype-request" className="mt-2 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-2.5 text-xs text-cyan-100">
+            <span className="text-cyan-300">Permintaan dari Satu Studio:</span> <span className="whitespace-pre-wrap">{permintaan}</span>. Unggah atau tempel tabel di bawah, lalu olah.
+          </p>
+        )}
       </header>
       <WorkspaceAttachmentDock inline title={`Lampiran ${def.label}`} />
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -261,14 +277,22 @@ export default function FileTypeStudio({
   seed?: PromptSeed | null;
   onSeedApplied?: () => void;
 }) {
-  void seed;
-  void onSeedApplied;
-  if (studio.special === 'access') return <AccessStudio def={studio} />;
-  return <GeneralStudio def={studio} />;
+  if (studio.special === 'access') return <AccessStudio def={studio} seed={seed} onSeedApplied={onSeedApplied} />;
+  return <GeneralStudio def={studio} seed={seed} onSeedApplied={onSeedApplied} />;
 }
 
-function GeneralStudio({ def }: { def: FileTypeStudioDef }) {
+function GeneralStudio({
+  def,
+  seed,
+  onSeedApplied,
+}: {
+  def: FileTypeStudioDef;
+  seed?: PromptSeed | null;
+  onSeedApplied?: () => void;
+}) {
   const { attachments } = useWorkspaceAttachments();
+  const [permintaan, setPermintaan] = useState('');
+  usePromptSeed(seed, setPermintaan, onSeedApplied);
   const matches = useMemo(() => attachments.filter((item) => matchesFileTypeStudio(def, item.file)), [attachments, def]);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const { pushUndo } = useStudioUndo();
@@ -346,6 +370,11 @@ function GeneralStudio({ def }: { def: FileTypeStudioDef }) {
       <header className="shrink-0 border-b border-white/5 px-4 py-3">
         <h2 className="flex items-center gap-2 text-xl font-bold text-white"><FileText className="h-5 w-5 text-cyan-300" /> {def.label}</h2>
         <p className="mt-1 text-xs text-zinc-400">{def.hint}. Semua diproses di perangkat, tanpa mengunggah berkas ke server.</p>
+        {permintaan.trim() && (
+          <p data-testid="filetype-request" className="mt-2 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-2.5 text-xs text-cyan-100">
+            <span className="text-cyan-300">Permintaan dari Satu Studio:</span> <span className="whitespace-pre-wrap">{permintaan}</span>. Unggah berkas lewat Lampiran, pilih target, lalu proses.
+          </p>
+        )}
       </header>
       <WorkspaceAttachmentDock inline title={`Lampiran ${def.label}`} />
       <div className="min-h-0 flex-1 overflow-y-auto p-4">

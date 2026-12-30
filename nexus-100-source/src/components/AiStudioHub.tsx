@@ -10,6 +10,9 @@ import { downloadReport, safeFileName } from '@/lib/file-io';
 import type { PromptSeed, Settings } from '@/lib/types';
 import { useStudioUndo } from '@/lib/studio-undo';
 import SendToServiceBar from './SendToServiceBar';
+import PrivacyNotice from './PrivacyNotice';
+import { scanPrivacy } from '@/lib/privacy-guard';
+import StudioHistoryBar from './StudioHistoryBar';
 
 interface Props {
   settings: Settings;
@@ -20,6 +23,18 @@ interface Props {
 
 const STORE_PREFIX = 'aistudio-';
 const storeKey = (id: string) => `${STORE_PREFIX}${id}`;
+const ACTIVE_KEY = 'superai.aistudio.active.v1';
+
+/** Ingat studio/agen terakhir yang dipilih agar muat ulang kembali ke sana. */
+function muatStudioAktif(): string {
+  try {
+    const id = localStorage.getItem(ACTIVE_KEY) ?? '';
+    if (aiStudio(id)) return id;
+  } catch {
+    /* abaikan */
+  }
+  return AI_STUDIOS[0].id;
+}
 
 const EXT_BY_LANG: Record<string, string> = {
   html: 'html', htm: 'html', css: 'css', js: 'js', javascript: 'js', jsx: 'jsx', ts: 'ts', typescript: 'ts', tsx: 'tsx',
@@ -78,10 +93,10 @@ function dokumenHtml(title: string, text: string): string {
 
 /** Studio AI & Agen: pilih satu persona studio/agen, tulis brief, lalu AI menjawab dengan gaya persona itu. */
 export default function AiStudioHub({ settings, seed, onSeedApplied, onSendToStudio }: Props) {
-  const [activeId, setActiveId] = useState(AI_STUDIOS[0].id);
+  const [activeId, setActiveId] = useState(muatStudioAktif);
   const [query, setQuery] = useState('');
-  const [brief, setBrief] = useState(() => loadStudioInputs(storeKey(AI_STUDIOS[0].id)).brief ?? '');
-  const [out, setOut] = useState('');
+  const [brief, setBrief] = useState(() => loadStudioInputs(storeKey(activeId)).brief ?? '');
+  const [out, setOut] = useState(() => loadStudioResult(storeKey(activeId)) ?? '');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [notice, setNotice] = useState('');
@@ -120,6 +135,14 @@ export default function AiStudioHub({ settings, seed, onSeedApplied, onSendToStu
   }, [activeId, brief]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(ACTIVE_KEY, activeId);
+    } catch {
+      /* abaikan */
+    }
+  }, [activeId]);
+
+  useEffect(() => {
     if (!seed?.text) return;
     const id = seed.moduleId?.startsWith(STORE_PREFIX) ? seed.moduleId.slice(STORE_PREFIX.length) : '';
     if (id && aiStudio(id)) {
@@ -140,6 +163,8 @@ export default function AiStudioHub({ settings, seed, onSeedApplied, onSendToStu
       kata.every((k) => `${s.name} ${s.tagline} ${s.group} ${s.kind}`.toLowerCase().includes(k)),
     );
   }, [query]);
+
+  const privacy = useMemo(() => scanPrivacy(brief), [brief]);
 
   const pilihLangsung = (item: AiStudioDef) => {
     if (loading) return;
@@ -340,6 +365,7 @@ export default function AiStudioHub({ settings, seed, onSeedApplied, onSendToStu
             placeholder={active.placeholder}
             className="input mt-3 text-sm"
           />
+          <PrivacyNotice findings={privacy} testId="aistudio-privacy-warning" className="mt-2" />
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" onClick={run} disabled={loading || !brief.trim()} className="btn btn-primary text-xs">
               {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
@@ -445,6 +471,15 @@ export default function AiStudioHub({ settings, seed, onSeedApplied, onSendToStu
             </button>
             <span className="text-[10.5px] text-zinc-600">Berkas proyek kecil &amp; terstruktur untuk studio ini.</span>
           </div>
+          <StudioHistoryBar
+            studio={storeKey(active.id)}
+            onRestored={(data) => {
+              setOut(data);
+              setPreview(false);
+              setErr('');
+              setNotice('');
+            }}
+          />
         </div>
       </div>
     </section>

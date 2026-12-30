@@ -6,6 +6,8 @@ import { ATTACHMENT_LIMITS, attachmentName, filesFromDataTransfer, mergeAttachme
 import { formatBytes } from '@/lib/storage-meter';
 import { ATTACHMENT_FIT_CHARS, ringkasEkstraktif, sudahDiringkas } from '@/lib/summarize-fit';
 import { activeProfileId } from '@/lib/profiles';
+import { scanPrivacy } from '@/lib/privacy-guard';
+import PrivacyNotice from './PrivacyNotice';
 import { loadAttachmentList, saveAttachmentList } from '@/lib/attachment-store';
 
 interface WorkspaceAttachmentValue {
@@ -219,6 +221,14 @@ export function WorkspaceAttachmentDock({
   const readable = attachments.filter((item) => item.dataUrl || item.text).length;
   const longCount = attachments.filter((item) => item.text && item.text.length > ATTACHMENT_FIT_CHARS && !sudahDiringkas(item.text)).length;
   const summarizedCount = attachments.filter((item) => item.originalText || (item.text && sudahDiringkas(item.text))).length;
+  const privacy = useMemo(() => {
+    const text = attachments
+      .filter((item) => item.text)
+      .slice(0, 20)
+      .map((item) => (item.text ?? '').slice(0, 50_000))
+      .join('\n');
+    return scanPrivacy(text);
+  }, [attachments]);
 
   return (
     <div
@@ -334,6 +344,8 @@ export function WorkspaceAttachmentDock({
               {errors.map((error, i) => <li key={`${error}-${i}`}>• {error}</li>)}
             </ul>
           )}
+
+          <PrivacyNotice findings={privacy} testId="lampiran-privacy-warning" className="mx-3 my-2" />
 
           {attachments.length > 0 ? (
             <>

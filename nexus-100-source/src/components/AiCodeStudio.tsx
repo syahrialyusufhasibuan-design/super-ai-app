@@ -7,7 +7,9 @@ import { usePromptSeed } from '@/lib/hooks';
 import { useStudioSendResult } from '@/components/SendToServiceBar';
 import type { PromptSeed, Settings } from '@/lib/types';
 import { useStudioUndo } from '@/lib/studio-undo';
+import { recordStudioHistory, registerStudioHistoryAdapter } from '@/lib/studio-save';
 
+const STORE = 'aicode';
 type Proposal = { path: string; code: string };
 
 export default function AiCodeStudio({
@@ -21,9 +23,10 @@ export default function AiCodeStudio({
   seed?: PromptSeed | null;
   onSeedApplied?: () => void;
 }) {
-  const [files, setFiles] = useState<AiCodeFile[]>([]);
-  const [activePath, setActivePath] = useState('');
-  const [chat, setChat] = useState<AiCodeMessage[]>([]);
+  const [awal] = useState(() => loadAiCode());
+  const [files, setFiles] = useState<AiCodeFile[]>(awal.files);
+  const [activePath, setActivePath] = useState(awal.activePath);
+  const [chat, setChat] = useState<AiCodeMessage[]>(awal.chat);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [stream, setStream] = useState('');
@@ -38,14 +41,60 @@ export default function AiCodeStudio({
 
   usePromptSeed(seed, (t) => setInput(t), onSeedApplied);
 
-  useEffect(() => {
-    const ws = loadAiCode();
-    setFiles(ws.files);
-    setActivePath(ws.activePath);
-    setChat(ws.chat);
-  }, []);
-
   useEffect(() => () => ctrl.current?.abort(), []);
+
+  // Studio Kode AI menyimpan ruang kerjanya sendiri; daftarkan cara baca/tulis untuk riwayat versi.
+  useEffect(
+    () =>
+      registerStudioHistoryAdapter(STORE, {
+        read: () => {
+          const ws = loadAiCode();
+          return JSON.stringify({ files: ws.files, activePath: ws.activePath, chat: ws.chat });
+        },
+        write: (data) => {
+          try {
+            const parsed = JSON.parse(data) as { files?: AiCodeFile[]; activePath?: string; chat?: AiCodeMessage[] };
+            if (!parsed || !Array.isArray(parsed.files)) return;
+            const filesBaru = parsed.files.filter(
+              (f): f is AiCodeFile => Boolean(f) && typeof f.path === 'string' && typeof f.content === 'string',
+            );
+            if (!filesBaru.length) return;
+            saveAiCode({
+              files: filesBaru,
+              activePath: typeof parsed.activePath === 'string' ? parsed.activePath : filesBaru[0].path,
+              chat: Array.isArray(parsed.chat)
+                ? parsed.chat.filter(
+                    (m): m is AiCodeMessage =>
+                      Boolean(m) && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string',
+                  )
+                : [],
+              updatedAt: Date.now(),
+            });
+          } catch {
+            /* data rusak — abaikan */
+          }
+        },
+      }),
+    [],
+  );
+
+  // Catat versi sebelumnya setiap isi berkas atau chat berubah (pindah berkas saja tidak).
+  const snapRef = useRef<string | null>(null);
+  const contentRef = useRef<string | null>(null);
+  useEffect(() => {
+    const content = JSON.stringify({ files, chat });
+    const snap = JSON.stringify({ files, activePath, chat });
+    if (snapRef.current === null) {
+      snapRef.current = snap;
+      contentRef.current = content;
+      return;
+    }
+    if (contentRef.current !== content) {
+      recordStudioHistory(STORE, snapRef.current);
+      contentRef.current = content;
+    }
+    snapRef.current = snap;
+  }, [files, activePath, chat]);
 
   useEffect(() => {
     const el = chatEnd.current;
