@@ -39,7 +39,7 @@ import Markdown from './Markdown';
 import PrivacyNotice from './PrivacyNotice';
 import PrivacyAuditLog from './PrivacyAuditLog';
 import { recordPrivacyAudit } from '@/lib/privacy-audit';
-import { scanPrivacy, type PrivacyKind } from '@/lib/privacy-guard';
+import { privacyRiskScore, scanPrivacy, type PrivacyKind } from '@/lib/privacy-guard';
 
 interface Props {
   settings: Settings;
@@ -187,6 +187,7 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
     });
   }, [privacy]);
   const kirimDiblokir = privacyBlockSend && privacy.some((f) => blockedKinds.includes(f.kind));
+  const privacyScore = privacyRiskScore(privacy);
   const privacySig = privacy.map((f) => f.kind).join(',');
   const lastPrivacySig = useRef('');
   useEffect(() => {
@@ -395,6 +396,15 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
                 ))}
               </div>
             </div>
+          )}
+
+          {privacy.length > 0 && (
+            <p
+              data-testid="satu-privacy-risk-score"
+              className={`mt-3 text-[11px] font-medium ${privacyScore >= 60 ? 'text-rose-300' : privacyScore >= 30 ? 'text-amber-300' : 'text-emerald-300'}`}
+            >
+              Skor risiko privasi: {privacyScore}/100
+            </p>
           )}
 
           <div className="mt-3 flex flex-wrap items-center gap-2">

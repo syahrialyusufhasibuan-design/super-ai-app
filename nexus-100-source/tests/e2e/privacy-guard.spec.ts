@@ -237,6 +237,47 @@ test('Penjaga privasi: mode ketat Chat Utama menampilkan pratinjau tersamar dan 
   const kirim = page.locator('button.btn-primary').filter({ hasText: 'Kirim' });
   await expect(kirim).toBeDisabled();
 
+  // Enter tidak boleh melewati mode ketat: draf tetap utuh dan layar awal tidak berganti.
+  const isiDraf = await input.inputValue();
+  await input.press('Enter');
+  await expect(input).toHaveValue(isiDraf);
+  await expect(page.getByText('Halo! Mau mulai dari mana?')).toBeVisible();
+  await expect(kirim).toBeDisabled();
+
+  expect(errors).toEqual([]);
+});
+
+test('Penjaga privasi: toggle per jenis data di Chat Utama hanya membuka blokir saat semua jenis berisiko dimatikan', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  await page.goto(`${BASE}/?tab=chat`, { waitUntil: 'networkidle' });
+
+  const input = page.getByPlaceholder('Tanya apa pun. Enter kirim, Shift+Enter baris baru.');
+  await input.fill(`Password saya: RahasiaSekali123, email ${EMAIL}, kunci ${KUNCI}.`);
+
+  const peringatan = page.getByTestId('privacy-warning');
+  await expect(peringatan).toBeVisible();
+
+  await page.getByTestId('privacy-warning-strict').check();
+  const kirim = page.locator('button.btn-primary').filter({ hasText: 'Kirim' });
+  await expect(kirim).toBeDisabled();
+
+  const kinds = page.getByTestId('privacy-warning-kinds');
+  await expect(kinds).toBeVisible();
+
+  await kinds.getByTestId('privacy-warning-kinds-api_key').uncheck();
+  await expect(kirim).toBeDisabled();
+
+  await kinds.getByTestId('privacy-warning-kinds-email').uncheck();
+  await expect(kirim).toBeDisabled();
+
+  await kinds.getByTestId('privacy-warning-kinds-password').check();
+  await expect(kirim).toBeDisabled();
+
+  await kinds.getByTestId('privacy-warning-kinds-password').uncheck();
+  await expect(kirim).toBeEnabled();
+
   expect(errors).toEqual([]);
 });
 
@@ -317,6 +358,65 @@ test('Penjaga privasi: Chat Utama menampilkan skor risiko privasi', async ({ pag
   const skor = page.getByTestId('privacy-warning-risk-score');
   await expect(skor).toBeVisible();
   await expect(skor).toContainText('Skor risiko privasi:');
+
+  expect(errors).toEqual([]);
+});
+
+test('Penjaga privasi: badge skor risiko Chat Utama cocok dengan temuan', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  await page.goto(`${BASE}/?tab=chat`, { waitUntil: 'networkidle' });
+
+  await page
+    .getByPlaceholder('Tanya apa pun. Enter kirim, Shift+Enter baris baru.')
+    .fill(`Kunci API saya ${KUNCI}, email ${EMAIL}.`);
+
+  const pratinjau = page.getByTestId('privacy-warning-preview');
+  await expect(pratinjau).toBeVisible();
+  await expect(pratinjau).toContainText('[KUNCI_API_SENSITIF]');
+  await expect(pratinjau).toContainText('[EMAIL_SENSITIF]');
+
+  // kunci API (20) + email (5) = 25
+  const skor = page.getByTestId('chat-privacy-risk-score');
+  await expect(skor).toBeVisible();
+  await expect(skor).toHaveText('Skor risiko privasi: 25/100');
+
+  expect(errors).toEqual([]);
+});
+
+test('Penjaga privasi: badge skor risiko Satu Studio cocok dengan temuan', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  await page.goto(`${BASE}/?tab=satu`, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => {
+    localStorage.setItem(
+      'superai.settings.v1',
+      JSON.stringify({
+        provider: 'custom',
+        customBase: `${location.origin}/__mock/v1`,
+        customKey: 'kunci-uji',
+        customModel: 'model-uji',
+      }),
+    );
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+
+  await page
+    .getByTestId('satu-input')
+    .fill(`Password saya: RahasiaSekali123, email ${EMAIL}, kunci ${KUNCI}.`);
+
+  const pratinjau = page.getByTestId('satu-privacy-warning-preview');
+  await expect(pratinjau).toBeVisible();
+  await expect(pratinjau).toContainText('[KATA_SANDI_SENSITIF]');
+  await expect(pratinjau).toContainText('[EMAIL_SENSITIF]');
+  await expect(pratinjau).toContainText('[KUNCI_API_SENSITIF]');
+
+  // kata sandi (15) + email (5) + kunci API (20) = 40
+  const skor = page.getByTestId('satu-privacy-risk-score');
+  await expect(skor).toBeVisible();
+  await expect(skor).toHaveText('Skor risiko privasi: 40/100');
 
   expect(errors).toEqual([]);
 });

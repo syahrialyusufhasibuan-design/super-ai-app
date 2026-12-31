@@ -33,7 +33,7 @@ registerHooks({
   },
 });
 
-const { redactPrivacy, scanPrivacy, mergePrivacyFindings, describePrivacy } = await import('../src/lib/privacy-guard.ts');
+const { redactPrivacy, scanPrivacy, mergePrivacyFindings, describePrivacy, privacyRiskScore } = await import('../src/lib/privacy-guard.ts');
 const { prepareChat, quickText } = await import('../src/lib/providers.ts');
 
 const KUNCI = 'sk-proj-AbCdEfGhIjKlMnOpQrStUvWx1234';
@@ -187,6 +187,62 @@ test('Privasi: nomor rekening disamarkan, angka biasa tidak', () => {
   const tanpa = redactPrivacy(biasa);
   assert.equal(tanpa.text, biasa);
   assert.deepEqual(tanpa.findings, []);
+});
+
+test('Privasi: skor risiko nol untuk tanpa temuan', () => {
+  assert.equal(privacyRiskScore([]), 0);
+});
+
+test('Privasi: skor risiko mengikuti bobot tiap jenis temuan', () => {
+  const bobot = {
+    private_key: 30,
+    db_url: 25,
+    oauth: 20,
+    api_key: 20,
+    password: 15,
+    email: 5,
+    phone: 5,
+    bank_account: 15,
+    card: 20,
+    nik: 10,
+  };
+  for (const [kind, nilai] of Object.entries(bobot)) {
+    assert.equal(
+      privacyRiskScore([{ kind, label: kind, count: 1 }]),
+      nilai,
+      `bobot untuk ${kind} harus ${nilai}`,
+    );
+  }
+});
+
+test('Privasi: skor risiko membatasi hitungan tiap jenis maksimal tiga', () => {
+  assert.equal(privacyRiskScore([{ kind: 'email', label: 'email', count: 3 }]), 15);
+  assert.equal(privacyRiskScore([{ kind: 'email', label: 'email', count: 9 }]), 15);
+  assert.equal(privacyRiskScore([{ kind: 'password', label: 'kata sandi', count: 100 }]), 45);
+});
+
+test('Privasi: skor risiko menjumlahkan temuan dan berhenti di 100', () => {
+  assert.equal(
+    privacyRiskScore([
+      { kind: 'api_key', label: 'kunci API', count: 1 },
+      { kind: 'email', label: 'email', count: 2 },
+    ]),
+    30,
+  );
+  assert.equal(
+    privacyRiskScore([
+      { kind: 'private_key', label: 'private key', count: 3 },
+      { kind: 'db_url', label: 'connection string database', count: 3 },
+    ]),
+    100,
+  );
+  assert.equal(privacyRiskScore([{ kind: 'kartu_tak_dikenal', label: 'lain', count: 1 }]), 5);
+});
+
+test('Privasi: skor risiko cocok dengan hasil pindai teks nyata', () => {
+  const temuan = scanPrivacy(`Kunci API saya ${KUNCI}, email budi@contoh.com, nomor 081234567890.`);
+  assert.equal(privacyRiskScore(temuan), 20 + 5 + 5);
+  assert.ok(privacyRiskScore(temuan) > 0 && privacyRiskScore(temuan) <= 100);
 });
 
 test('Privasi: ringkasan temuan digabung antar-sumber', () => {

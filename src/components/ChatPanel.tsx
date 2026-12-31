@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AtSign,
   ArrowRight,
@@ -30,7 +30,7 @@ import Markdown from './Markdown';
 import PrivacyNotice from './PrivacyNotice';
 import PrivacyAuditLog from './PrivacyAuditLog';
 import { recordPrivacyAudit } from '@/lib/privacy-audit';
-import { mergePrivacyFindings, scanPrivacy, type PrivacyFinding, type PrivacyKind } from '@/lib/privacy-guard';
+import { mergePrivacyFindings, privacyRiskScore, scanPrivacy, type PrivacyFinding, type PrivacyKind } from '@/lib/privacy-guard';
 import { AGENTS, MODES } from '@/lib/modes';
 import { routePrompt, TAB_LABEL } from '@/lib/router';
 import { buildApiMessages, enhancePrompt, streamChat, type ProviderSkipped } from '@/lib/client';
@@ -175,24 +175,24 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
   };
 
   /** Susun badan permintaan untuk riwayat tertentu; dipakai saat kirim langsung dan saat antre offline. */
-  const requestBody = (history: UIMessage[]): ChatRequest => ({
+  const requestBody = useCallback((history: UIMessage[]): ChatRequest => ({
     messages: buildApiMessages(history),
     mode,
     settings,
     attachments: history[history.length - 1]?.attachments,
     memory: [activeEmployeePrompt(), memoryPrompt()].filter(Boolean).join('\n\n') || undefined,
     useSearch: useSearch || MODES.find((m) => m.id === mode)?.search,
-  });
+  }), [mode, settings, useSearch]);
 
   /** Simpan permintaan ke antrean offline agar dikirim otomatis saat koneksi kembali. */
-  const queueOffline = (history: UIMessage[]): boolean => {
+  const queueOffline = useCallback((history: UIMessage[]): boolean => {
     const ok = enqueueChat({ id: uid(), conversationId: conv.id, body: requestBody(history), createdAt: Date.now() });
     if (!ok) setError('Permintaan tidak bisa diantrekan: penyimpanan peramban penuh atau diblokir.');
     return ok;
-  };
+  }, [conv.id, requestBody]);
 
   /** Mengirim riwayat ke server dan menempelkan jawabannya. Riwayat selalu dihitung dari state terbaru agar tidak ada pesan ganda. */
-  const run = async (history: UIMessage[]) => {
+  const run = useCallback(async (history: UIMessage[]) => {
     setError('');
     setBusy(true);
     setStream('');
@@ -267,10 +267,38 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     } finally {
       setBusy(false);
     }
-  };
+  }, [requestBody, onQuota, onProvider, conv.id, mutate, mode, queueOffline]);
 
-  const send = async (textOverride?: string) => {
-    if (kirimDiblokir) {
+  const privacy = useMemo(
+    () => mergePrivacyFindings(scanPrivacy([draft, ...files.map((f) => f.text ?? '')].join('\n')), serverPrivacy),
+    [draft, files, serverPrivacy],
+  );
+  const privacyText = useMemo(() => [draft, ...files.map((f) => f.text ?? '')].join('\n'), [draft, files]);
+  // Sinkronkan daftar jenis yang diblokir dengan temuan terbaru (default: semua temuan).
+  useEffect(() => {
+    setBlockedKinds((prev) => {
+      const kinds = privacy.map((f) => f.kind);
+      const kept = prev.filter((k) => kinds.includes(k));
+      const added = kinds.filter((k) => !prev.includes(k));
+      return [...kept, ...added];
+    });
+  }, [privacy]);
+  const kirimDiblokir = privacyBlockSend && privacy.some((f) => blockedKinds.includes(f.kind));
+  const privacyScore = privacyRiskScore(privacy);
+  const privacySig = privacy.map((f) => f.kind).join(',');
+  const lastPrivacySig = useRef('');
+  useEffect(() => {
+    if (privacySig && privacySig !== lastPrivacySig.current) {
+      recordPrivacyAudit({ action: 'terdeteksi', findings: privacy, context: 'Chat Utama' });
+    }
+    lastPrivacySig.current = privacySig;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [privacySig]);
+
+  const send = useCallback(async (textOverride?: string) => {
+    // Cek langsung dari mode ketat, temuan, dan jenis terpilih agar Enter dan tombol memakai aturan yang sama.
+    const terblokir = privacyBlockSend && privacy.some((f) => blockedKinds.includes(f.kind));
+    if (terblokir) {
       recordPrivacyAudit({
         action: 'diblokir',
         findings: privacy,
@@ -311,7 +339,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
       return;
     }
     await run(history);
-  };
+  }, [privacyBlockSend, blockedKinds, privacy, draft, busy, files, conv.id, conv.messages, mode, mutate, setAttachments, queueOffline, run]);
 
   const stop = () => {
     abortRef.current?.abort();
@@ -399,30 +427,6 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
   };
 
   const isEmpty = conv.messages.length === 0 && !stream;
-  const privacy = useMemo(
-    () => mergePrivacyFindings(scanPrivacy([draft, ...files.map((f) => f.text ?? '')].join('\n')), serverPrivacy),
-    [draft, files, serverPrivacy],
-  );
-  const privacyText = useMemo(() => [draft, ...files.map((f) => f.text ?? '')].join('\n'), [draft, files]);
-  // Sinkronkan daftar jenis yang diblokir dengan temuan terbaru (default: semua temuan).
-  useEffect(() => {
-    setBlockedKinds((prev) => {
-      const kinds = privacy.map((f) => f.kind);
-      const kept = prev.filter((k) => kinds.includes(k));
-      const added = kinds.filter((k) => !prev.includes(k));
-      return [...kept, ...added];
-    });
-  }, [privacy]);
-  const kirimDiblokir = privacyBlockSend && privacy.some((f) => blockedKinds.includes(f.kind));
-  const privacySig = privacy.map((f) => f.kind).join(',');
-  const lastPrivacySig = useRef('');
-  useEffect(() => {
-    if (privacySig && privacySig !== lastPrivacySig.current) {
-      recordPrivacyAudit({ action: 'terdeteksi', findings: privacy, context: 'Chat Utama' });
-    }
-    lastPrivacySig.current = privacySig;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [privacySig]);
 
   const chatModes = MODES.filter((m) => m.kind === 'chat');
   const modeUtama = chatModes.filter((m) => MODE_CORE.includes(m.id));
@@ -818,7 +822,6 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                if (kirimDiblokir) return;
                 send();
               }
             }}
@@ -841,6 +844,14 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
           <span className="flex items-center gap-1">
             <AtSign className="h-3 w-3" /> mode: {MODES.find((m) => m.id === mode)?.label}
           </span>
+          {privacy.length > 0 && (
+            <span
+              data-testid="chat-privacy-risk-score"
+              className={`font-medium ${privacyScore >= 60 ? 'text-rose-300' : privacyScore >= 30 ? 'text-amber-300' : 'text-emerald-300'}`}
+            >
+              Skor risiko privasi: {privacyScore}/100
+            </span>
+          )}
           {suggestedMode && (
             <button
               onClick={() => mutate(conv.id, (c) => ({ ...c, mode: suggestedMode }))}

@@ -33,14 +33,14 @@ export default function PrivacyNotice({
   const score = privacyRiskScore(findings);
   const scoreColor = score >= 60 ? 'text-rose-300' : score >= 30 ? 'text-amber-300' : 'text-emerald-300';
 
-  const renderToggle = (scopeTestId: string, inputTestId: string) => (
+  const renderToggle = () => (
     <label
-      data-testid={scopeTestId}
+      data-testid={`${testId}-block-send`}
       className="flex items-center gap-2 text-[11px] text-amber-100/90"
     >
       <input
         type="checkbox"
-        data-testid={inputTestId}
+        data-testid={`${testId}-strict`}
         checked={blockSend}
         onChange={(e) => onBlockSendChange?.(e.target.checked)}
         className="accent-amber-400"
@@ -57,13 +57,13 @@ export default function PrivacyNotice({
     onBlockedKindsChange(next);
   };
 
-  const renderKinds = (scopeTestId: string) => (
-    <div data-testid={scopeTestId} className="flex flex-wrap gap-2 text-[11px] text-amber-100/90">
+  const renderKinds = () => (
+    <div data-testid={`${testId}-kinds`} className="flex flex-wrap gap-2 text-[11px] text-amber-100/90">
       {findings.map((f) => (
         <label key={f.kind} className="flex items-center gap-1">
           <input
             type="checkbox"
-            data-testid={`${scopeTestId}-${f.kind}`}
+            data-testid={`${testId}-kinds-${f.kind}`}
             checked={(blockedKinds ?? []).includes(f.kind)}
             onChange={(e) => toggleKind(f.kind, e.target.checked)}
             className="accent-amber-400"
@@ -74,8 +74,8 @@ export default function PrivacyNotice({
     </div>
   );
 
-  const renderPreview = (scopeTestId: string) => (
-    <div data-testid={scopeTestId} className="rounded-lg border border-amber-500/20 bg-black/30 p-2">
+  const renderPreview = () => (
+    <div data-testid={`${testId}-preview`} className="rounded-lg border border-amber-500/20 bg-black/30 p-2">
       <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-amber-200/80">Pratinjau teks tersamar</p>
       <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-[11px] leading-relaxed text-amber-100/90">{redacted}</pre>
     </div>
@@ -98,26 +98,11 @@ export default function PrivacyNotice({
         Skor risiko privasi: {score}/100
       </div>
 
-      {onBlockedKindsChange && (
-        <>
-          {renderKinds(`${testId}-kinds`)}
-          {renderKinds('privacy-kinds')}
-        </>
-      )}
+      {onBlockedKindsChange && renderKinds()}
 
-      {text && (
-        <>
-          {renderPreview(`${testId}-preview`)}
-          {renderPreview('privacy-preview')}
-        </>
-      )}
+      {text && renderPreview()}
 
-      {onBlockSendChange && (
-        <>
-          {renderToggle(`${testId}-block-send`, `${testId}-strict`)}
-          {renderToggle('privacy-block-send', 'privacy-strict-toggle')}
-        </>
-      )}
+      {onBlockSendChange && renderToggle()}
     </div>
   );
 }
