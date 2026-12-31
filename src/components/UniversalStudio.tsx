@@ -37,6 +37,8 @@ import { useStudioUndo } from '@/lib/studio-undo';
 import type { PromptSeed, Settings } from '@/lib/types';
 import Markdown from './Markdown';
 import PrivacyNotice from './PrivacyNotice';
+import PrivacyAuditLog from './PrivacyAuditLog';
+import { recordPrivacyAudit } from '@/lib/privacy-audit';
 import { scanPrivacy, type PrivacyKind } from '@/lib/privacy-guard';
 
 interface Props {
@@ -185,12 +187,24 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
     });
   }, [privacy]);
   const kirimDiblokir = privacyBlockSend && privacy.some((f) => blockedKinds.includes(f.kind));
+  const privacySig = privacy.map((f) => f.kind).join(',');
+  const lastPrivacySig = useRef('');
+  useEffect(() => {
+    if (privacySig && privacySig !== lastPrivacySig.current) {
+      recordPrivacyAudit({ action: 'terdeteksi', findings: privacy, context: 'Satu Studio' });
+    }
+    lastPrivacySig.current = privacySig;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [privacySig]);
 
   const bukaStudio = (tab: Tab) => {
     const text = brief.trim();
     if (!text) {
       setErr('Tulis permintaan dulu.');
       return;
+    }
+    if (privacy.length) {
+      recordPrivacyAudit({ action: 'dikirim', findings: privacy, context: 'Satu Studio', note: 'Diteruskan ke studio lain' });
     }
     setErr('');
     onOpenStudio(tab, text);
@@ -201,7 +215,16 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
     if (!text || loading) return;
     if (kirimDiblokir) {
       setErr('Pengiriman diblokir karena data sensitif terdeteksi.');
+      recordPrivacyAudit({
+        action: 'diblokir',
+        findings: privacy,
+        context: 'Satu Studio',
+        note: 'Mode ketat: jenis terpilih terdeteksi',
+      });
       return;
+    }
+    if (privacy.length) {
+      recordPrivacyAudit({ action: 'dikirim', findings: privacy, context: 'Satu Studio' });
     }
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -271,6 +294,12 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
   const utama = () => {
     if (kirimDiblokir) {
       setErr('Pengiriman diblokir karena data sensitif terdeteksi.');
+      recordPrivacyAudit({
+        action: 'diblokir',
+        findings: privacy,
+        context: 'Satu Studio',
+        note: 'Mode ketat: jenis terpilih terdeteksi',
+      });
       return;
     }
     if (loading) {
@@ -343,6 +372,8 @@ export default function UniversalStudio({ settings, seed, onSeedApplied, onOpenS
             blockedKinds={blockedKinds}
             onBlockedKindsChange={setBlockedKinds}
           />
+
+          <PrivacyAuditLog className="mt-3" />
 
           {tujuan.length > 0 && (
             <div data-testid="satu-handoff" className="mt-3 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3">

@@ -28,6 +28,8 @@ import {
 } from 'lucide-react';
 import Markdown from './Markdown';
 import PrivacyNotice from './PrivacyNotice';
+import PrivacyAuditLog from './PrivacyAuditLog';
+import { recordPrivacyAudit } from '@/lib/privacy-audit';
 import { mergePrivacyFindings, scanPrivacy, type PrivacyFinding, type PrivacyKind } from '@/lib/privacy-guard';
 import { AGENTS, MODES } from '@/lib/modes';
 import { routePrompt, TAB_LABEL } from '@/lib/router';
@@ -267,7 +269,15 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
   };
 
   const send = async (textOverride?: string) => {
-    if (kirimDiblokir) return;
+    if (kirimDiblokir) {
+      recordPrivacyAudit({
+        action: 'diblokir',
+        findings: privacy,
+        context: 'Chat Utama',
+        note: 'Mode ketat: jenis terpilih terdeteksi',
+      });
+      return;
+    }
     const text = (textOverride ?? draft).trim();
     if (busy) return;
     const hasilLampiran = toChatAttachments(files);
@@ -275,6 +285,9 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     if (!text && !hasilLampiran.attachments.length) {
       if (hasilLampiran.errors.length) setError(hasilLampiran.errors.join('\n'));
       return;
+    }
+    if (privacy.length) {
+      recordPrivacyAudit({ action: 'dikirim', findings: privacy, context: 'Chat Utama' });
     }
     const user: UIMessage = {
       id: uid(),
@@ -396,6 +409,15 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     });
   }, [privacy]);
   const kirimDiblokir = privacyBlockSend && privacy.some((f) => blockedKinds.includes(f.kind));
+  const privacySig = privacy.map((f) => f.kind).join(',');
+  const lastPrivacySig = useRef('');
+  useEffect(() => {
+    if (privacySig && privacySig !== lastPrivacySig.current) {
+      recordPrivacyAudit({ action: 'terdeteksi', findings: privacy, context: 'Chat Utama' });
+    }
+    lastPrivacySig.current = privacySig;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [privacySig]);
 
   const chatModes = MODES.filter((m) => m.kind === 'chat');
   const modeUtama = chatModes.filter((m) => MODE_CORE.includes(m.id));
@@ -699,6 +721,8 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
           />
         </div>
       )}
+
+      <PrivacyAuditLog className="mx-4 mb-2" />
 
       {queuedCount > 0 && (
         <div className="px-4 pb-2">

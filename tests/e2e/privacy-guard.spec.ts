@@ -320,3 +320,83 @@ test('Penjaga privasi: Chat Utama menampilkan skor risiko privasi', async ({ pag
 
   expect(errors).toEqual([]);
 });
+
+test('Audit privasi: mencatat temuan, tindakan, waktu, dan konteks', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  const jawaban = '# Hasil\n\nCaption dari penyedia tiruan.';
+  const sse = [
+    `data: ${JSON.stringify({ choices: [{ delta: { content: jawaban } }] })}`,
+    '',
+    'data: [DONE]',
+    '',
+    '',
+  ].join('\n');
+  await page.route('**/__mock/v1/chat/completions', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'text/event-stream; charset=utf-8', body: sse });
+  });
+
+  await page.goto(`${BASE}/?tab=satu`, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => {
+    localStorage.setItem(
+      'superai.settings.v1',
+      JSON.stringify({
+        provider: 'custom',
+        customBase: `${location.origin}/__mock/v1`,
+        customKey: 'kunci-uji',
+        customModel: 'model-uji',
+      }),
+    );
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+
+  await page.getByTestId('satu-input').fill(`Tulis caption promosi. Kunci API saya ${KUNCI}.`);
+
+  const audit = page.getByTestId('privacy-audit-log');
+  await expect(audit).toBeVisible();
+  await audit.locator('summary').click();
+  await expect(audit).toContainText('Terdeteksi');
+  await expect(audit).toContainText('Satu Studio');
+  await expect(audit).toContainText('kunci API');
+
+  // Mode ketat lalu kirim lewat pintasan: pengiriman diblokir dan dicatat.
+  await page.getByTestId('satu-privacy-warning-strict').check();
+  await page.getByTestId('satu-input').focus();
+  await page.getByTestId('satu-input').press('Control+Enter');
+  await expect(page.getByText('Pengiriman diblokir karena data sensitif terdeteksi.')).toBeVisible();
+  await expect(audit).toContainText('Diblokir');
+
+  // Izinkan jenis kunci API, lalu kerjakan: pengiriman tersamar dicatat.
+  await page
+    .getByTestId('satu-privacy-warning-kinds')
+    .getByTestId('satu-privacy-warning-kinds-api_key')
+    .uncheck();
+  await page.getByTestId('satu-run').click();
+  await expect(page.getByTestId('satu-output')).toContainText('Caption dari penyedia tiruan.');
+  await expect(audit).toContainText('Dikirim tersamar');
+
+  const entries = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('superai.privacy-audit.v1') ?? '[]') as {
+      action: string;
+      at: number;
+      context: string;
+      riskScore: number;
+      findings: { kind: string; count: number }[];
+    }[],
+  );
+  expect(entries.length).toBeGreaterThanOrEqual(3);
+  const actions = entries.map((e) => e.action);
+  expect(actions).toContain('terdeteksi');
+  expect(actions).toContain('diblokir');
+  expect(actions).toContain('dikirim');
+  expect(entries[0]).toMatchObject({ action: 'dikirim', context: 'Satu Studio' });
+  expect(entries[0].at).toBeGreaterThan(0);
+  expect(entries[0].riskScore).toBeGreaterThan(0);
+  expect(entries[0].findings.some((f) => f.kind === 'api_key')).toBe(true);
+
+  await page.getByRole('button', { name: 'Hapus riwayat' }).click();
+  await expect(page.getByTestId('privacy-audit-log')).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+});
