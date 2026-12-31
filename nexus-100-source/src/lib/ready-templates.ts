@@ -4,7 +4,7 @@
  * memakai alur proyek Studio Aplikasi yang sudah ada (pratinjau, uji otomatis, unduh HTML/PWA).
  */
 export interface ReadyTemplate {
-  id: 'marketplace' | 'pemerintah';
+  id: 'marketplace' | 'pemerintah' | 'claude-chat' | 'emergen';
   name: string;
   blurb: string;
   highlights: string[];
@@ -199,7 +199,7 @@ footer{border-top:1px solid var(--line);padding:18px 0;color:var(--muted);font-s
     { id: 'p8', nama: 'Paket Oleh-oleh Khas', harga: 89000, kategori: 'Camilan', stok: 8, ikon: '🎁' }
   ];
   var KUNCI = 'pasar-kita-v1';
-  var state = { produk: PRODUK_AWAL.map(function (p) { return Object.assign({}, p); }), cart: {}, orders: [], kupon: '', ongkir: '15000' };
+  var state = { produk: PRODUK_AWAL.map(function (p) { return Object.assign({}, p); }), cart: {}, orders: [], kupon: '', ongkir: '15000', checkout: { nama: '', hp: '', alamat: '' } };
   try {
     var simpanan = JSON.parse(localStorage.getItem(KUNCI) || 'null');
     if (simpanan && Array.isArray(simpanan.produk)) {
@@ -208,6 +208,13 @@ footer{border-top:1px solid var(--line);padding:18px 0;color:var(--muted);font-s
       state.orders = Array.isArray(simpanan.orders) ? simpanan.orders : [];
       state.kupon = typeof simpanan.kupon === 'string' ? simpanan.kupon : '';
       state.ongkir = typeof simpanan.ongkir === 'string' ? simpanan.ongkir : '15000';
+      if (simpanan.checkout && typeof simpanan.checkout === 'object') {
+        state.checkout = {
+          nama: String(simpanan.checkout.nama || ''),
+          hp: String(simpanan.checkout.hp || ''),
+          alamat: String(simpanan.checkout.alamat || '')
+        };
+      }
     }
   } catch (e) {}
   function el(id) { return document.getElementById(id); }
@@ -262,6 +269,7 @@ footer{border-top:1px solid var(--line);padding:18px 0;color:var(--muted);font-s
     el('diskon').textContent = '−' + rupiah(diskon);
     el('ongkir-tampil').textContent = rupiah(ongkir);
     el('total').textContent = rupiah(Math.max(0, subtotal - diskon + ongkir));
+    simpan();
     return { subtotal: subtotal, diskon: diskon, ongkir: ongkir, total: Math.max(0, subtotal - diskon + ongkir) };
   }
   function renderKeranjang() {
@@ -354,6 +362,7 @@ footer{border-top:1px solid var(--line);padding:18px 0;color:var(--muted);font-s
     var order = { id: nomor, tanggal: now.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }), nama: nama, hp: hp, alamat: alamat, items: items, ongkir: total.ongkir, diskon: total.diskon, total: total.total, status: 'Diproses' };
     state.orders.push(order);
     state.cart = {}; state.kupon = '';
+    state.checkout = { nama: '', hp: '', alamat: '' };
     el('kupon').value = '';
     el('form-checkout').reset();
     pesan.hidden = true;
@@ -377,6 +386,15 @@ footer{border-top:1px solid var(--line);padding:18px 0;color:var(--muted);font-s
     }
     simpan(); renderKatalog(); renderRiwayat();
   });
+  ['nama', 'hp', 'alamat'].forEach(function (id) {
+    el(id).addEventListener('input', function () {
+      state.checkout[id] = el(id).value;
+      simpan();
+    });
+  });
+  el('nama').value = state.checkout.nama || '';
+  el('hp').value = state.checkout.hp || '';
+  el('alamat').value = state.checkout.alamat || '';
   el('ongkir').value = state.ongkir;
   el('kupon').value = state.kupon || '';
   isiKategori(); renderKatalog(); renderKeranjang(); renderRiwayat();
@@ -671,6 +689,303 @@ footer{border-top:1px solid var(--line);background:#fff;padding:18px 0;color:var
 </body>
 </html>`;
 
+const CLAUDE_CHAT_HTML = `<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Asisten AI ala Claude — template chat dengan riwayat percakapan, balasan lokal, dan tema terang/gelap.">
+<title>Asisten AI — Chat ala Claude</title>
+<style>
+:root{--bg:#f7f6f2;--panel:#ffffff;--ink:#1f1e1c;--muted:#6b6760;--line:#e5e1d8;--brand:#c96442;--radius:14px}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+body.gelap{--bg:#1f1e1c;--panel:#2b2a28;--ink:#f3f0e9;--muted:#a8a299;--line:#3a3835}
+body.gelap aside{background:#171614}
+body.gelap .chat-item.aktif{background:#2b2a28}
+button,textarea{font:inherit}
+.app{display:flex;height:100dvh}
+aside{width:260px;flex:none;background:#efede7;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:12px;gap:8px}
+.brand{font-weight:800;font-size:16px;display:flex;align-items:center;gap:8px}
+.logo{width:30px;height:30px;border-radius:9px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:800}
+#baru{border:0;background:var(--brand);color:#fff;font-weight:700;border-radius:10px;padding:10px;cursor:pointer;min-height:42px}
+#daftar-chat{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+.chat-item{border:0;background:transparent;text-align:left;padding:8px 10px;border-radius:9px;cursor:pointer;color:var(--ink);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-item:hover{background:rgba(0,0,0,.06)}
+.chat-item.aktif{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.08);font-weight:600}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+header{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+header h1{margin:0;font-size:15px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tema{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:7px 10px;cursor:pointer;font-size:12px}
+#wadah{flex:1;overflow-y:auto;padding:20px 16px;display:flex;flex-direction:column;gap:14px}
+.kosong{max-width:620px;margin:auto;text-align:center;color:var(--muted)}
+.kosong h2{color:var(--ink);margin:0 0 8px;font-size:24px}
+.bubble{max-width:760px;width:100%;margin:0 auto;line-height:1.6;font-size:15px;white-space:pre-wrap;word-wrap:break-word}
+.bubble.user{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;max-width:600px;margin-right:0}
+.bubble.bot{display:flex;gap:10px;align-items:flex-start}
+.avatar{width:28px;height:28px;border-radius:8px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:800;font-size:12px;flex:none}
+.isi{flex:1;min-width:0}
+footer{border-top:1px solid var(--line);padding:12px 16px;background:var(--bg)}
+form{max-width:760px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
+#input{flex:1;resize:none;border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:var(--panel);color:var(--ink);min-height:46px;max-height:160px;font-size:14px}
+#kirim{border:0;background:var(--brand);color:#fff;font-weight:700;border-radius:10px;padding:11px 16px;cursor:pointer;min-height:46px}
+#kirim:disabled{opacity:.45;cursor:not-allowed}
+.galat{max-width:760px;margin:0 auto 8px;color:#b91c1c;font-size:13px}
+@media (max-width:760px){aside{width:64px;padding:8px}.brand span.nama,#baru span.teks{display:none}#baru{padding:10px 0}.chat-item{display:none}body.tampil-daftar aside{width:100%;position:absolute;inset:0;z-index:5}body.tampil-daftar .chat-item{display:block}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside aria-label="Daftar percakapan">
+    <div class="brand"><span class="logo">AI</span><span class="nama">Asisten</span></div>
+    <button type="button" id="baru">+ <span class="teks">Percakapan Baru</span></button>
+    <div id="daftar-chat" role="list"></div>
+  </aside>
+  <main>
+    <header><button type="button" id="tema" aria-label="Ganti tema">Tema</button><h1 id="judul">Percakapan baru</h1></header>
+    <div id="wadah" aria-live="polite"></div>
+    <footer>
+      <p id="galat" class="galat" role="alert" hidden></p>
+      <form id="form-pesan" novalidate>
+        <textarea id="input" rows="1" placeholder="Tulis pesan… (Enter kirim, Shift+Enter baris baru)" aria-label="Tulis pesan"></textarea>
+        <button type="submit" id="kirim" disabled>Kirim</button>
+      </form>
+    </footer>
+  </main>
+</div>
+<script>
+(function () {
+  'use strict';
+  var KUNCI = 'claude-chat-v1';
+  var state = { chats: [], aktif: '' };
+  try {
+    var simpanan = JSON.parse(localStorage.getItem(KUNCI) || 'null');
+    if (simpanan && Array.isArray(simpanan.chats)) state = simpanan;
+  } catch (e) {}
+  if (!state.chats.length) {
+    state.chats.push({ id: 'c1', judul: 'Percakapan baru', pesan: [] });
+    state.aktif = 'c1';
+  }
+  if (!state.chats.some(function (c) { return c.id === state.aktif; })) state.aktif = state.chats[0].id;
+  function el(id) { return document.getElementById(id); }
+  function simpan() { try { localStorage.setItem(KUNCI, JSON.stringify(state)); } catch (e) {} }
+  function aktif() { return state.chats.filter(function (c) { return c.id === state.aktif; })[0]; }
+  function buatId() { return 'c' + Date.now().toString(36) + Math.floor(Math.random() * 1000); }
+  function renderDaftar() {
+    var wadah = el('daftar-chat'); wadah.innerHTML = '';
+    state.chats.forEach(function (c) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chat-item' + (c.id === state.aktif ? ' aktif' : '');
+      b.textContent = c.judul || 'Percakapan baru';
+      b.onclick = function () { state.aktif = c.id; simpan(); render(); document.body.classList.remove('tampil-daftar'); };
+      wadah.appendChild(b);
+    });
+  }
+  function balas(teks) {
+    var t = teks.toLowerCase();
+    if (t.indexOf('halo') >= 0 || t.indexOf('hai') >= 0) return 'Halo! Ada yang bisa saya bantu hari ini?';
+    if (t.indexOf('ringkas') >= 0) return 'Ringkasan singkat: ' + teks.slice(0, 120) + (teks.length > 120 ? '…' : '');
+    return 'Saya mencatat: "' + teks + '". Ini balasan lokal tiruan — sambungkan ke API AI untuk jawaban nyata.';
+  }
+  function render() {
+    var c = aktif(); var wadah = el('wadah'); wadah.innerHTML = '';
+    el('judul').textContent = c.judul || 'Percakapan baru';
+    if (!c.pesan.length) {
+      var k = document.createElement('div'); k.className = 'kosong';
+      var h = document.createElement('h2'); h.textContent = 'Halo, ada yang bisa saya bantu?';
+      var p = document.createElement('p'); p.textContent = 'Tulis pertanyaan di bawah. Riwayat percakapan tersimpan di perangkat ini.';
+      k.appendChild(h); k.appendChild(p); wadah.appendChild(k);
+    }
+    c.pesan.forEach(function (m) {
+      var d = document.createElement('div');
+      if (m.role === 'user') { d.className = 'bubble user'; d.textContent = m.teks; }
+      else {
+        d.className = 'bubble bot';
+        var av = document.createElement('span'); av.className = 'avatar'; av.textContent = 'AI';
+        var isi = document.createElement('div'); isi.className = 'isi'; isi.textContent = m.teks;
+        d.appendChild(av); d.appendChild(isi);
+      }
+      wadah.appendChild(d);
+    });
+    wadah.scrollTop = wadah.scrollHeight;
+  }
+  function kirimTeks() {
+    var input = el('input'); var teks = input.value.trim(); var galat = el('galat');
+    if (!teks) { galat.textContent = 'Pesan tidak boleh kosong.'; galat.hidden = false; input.focus(); return; }
+    galat.hidden = true;
+    var c = aktif();
+    c.pesan.push({ role: 'user', teks: teks });
+    if (c.pesan.length === 1) c.judul = teks.slice(0, 40);
+    c.pesan.push({ role: 'assistant', teks: balas(teks) });
+    state.chats = [c].concat(state.chats.filter(function (x) { return x.id !== c.id; }));
+    input.value = ''; el('kirim').disabled = true;
+    simpan(); renderDaftar(); render();
+  }
+  el('form-pesan').addEventListener('submit', function (e) { e.preventDefault(); kirimTeks(); });
+  el('input').addEventListener('input', function () { el('kirim').disabled = !this.value.trim(); });
+  el('input').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!el('kirim').disabled) kirimTeks(); }
+  });
+  el('baru').addEventListener('click', function () {
+    var c = { id: buatId(), judul: 'Percakapan baru', pesan: [] };
+    state.chats.unshift(c); state.aktif = c.id; simpan(); renderDaftar(); render(); el('input').focus();
+  });
+  el('tema').addEventListener('click', function () {
+    document.body.classList.toggle('gelap');
+    try { localStorage.setItem('claude-chat-tema', document.body.classList.contains('gelap') ? 'gelap' : 'terang'); } catch (e) {}
+  });
+  try {
+    if (localStorage.getItem('claude-chat-tema') === 'gelap') document.body.classList.add('gelap');
+  } catch (e) {}
+  renderDaftar(); render();
+})();
+</script>
+</body>
+</html>`;
+
+const EMERGEN_HTML = `<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Emergen — template platform AI app builder: tulis ide, buat aplikasi, lihat daftar proyek dan pratinjau.">
+<title>Emergen — AI App Builder</title>
+<style>
+:root{--bg:#0b0c10;--panel:#14161d;--ink:#eef0f5;--muted:#9aa1b2;--line:#242836;--brand:#7c5cff;--ok:#22c55e;--radius:14px}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+button,textarea,select{font:inherit}
+.wrap{max-width:1080px;margin:0 auto;padding:20px 16px 40px}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:22px}
+.logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#7c5cff,#22c55e);display:grid;place-items:center;font-weight:800}
+.top strong{font-size:18px}
+.top small{display:block;color:var(--muted);font-size:12px}
+.hero{background:linear-gradient(160deg,#171a26,#0f1118);border:1px solid var(--line);border-radius:20px;padding:24px;margin-bottom:22px}
+.hero h1{margin:0 0 8px;font-size:clamp(24px,4vw,34px);line-height:1.15;letter-spacing:-.02em}
+.hero p{margin:0 0 16px;color:var(--muted);max-width:60ch}
+.form{display:grid;gap:10px}
+textarea,select{width:100%;border:1px solid var(--line);border-radius:10px;background:#0f1118;color:var(--ink);padding:11px 12px}
+textarea{resize:vertical;min-height:86px}
+.baris{display:grid;grid-template-columns:1fr;gap:10px}
+.btn{border:0;border-radius:11px;background:var(--brand);color:#fff;font-weight:800;padding:12px 18px;min-height:46px;cursor:pointer}
+.btn:hover{filter:brightness(1.1)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{border:1px solid var(--line);background:#0f1118;color:#cfd5e6;border-radius:999px;padding:6px 11px;font-size:12px;cursor:pointer}
+.chip:hover{border-color:var(--brand)}
+.galat{color:#f87171;font-size:13px;margin:8px 0 0}
+.grid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:14px}
+.proyek{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px;display:flex;flex-direction:column;gap:8px}
+.proyek h3{margin:0;font-size:15px}
+.proyek p{margin:0;color:var(--muted);font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.proyek .kaki{display:flex;align-items:center;gap:8px;margin-top:auto}
+.badge{font-size:11px;font-weight:700;color:#86efac;background:rgba(34,197,94,.12);border-radius:999px;padding:3px 9px}
+.proyek .hapus{margin-left:auto;border:0;background:transparent;color:#f87171;font-size:12px;cursor:pointer;text-decoration:underline}
+.kosong{color:var(--muted);font-size:13px;border:1px dashed var(--line);border-radius:var(--radius);padding:18px;text-align:center}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.modal[hidden]{display:none}
+.modal .kotak{background:#14161d;border:1px solid var(--line);border-radius:16px;width:100%;max-width:860px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden}
+.modal header{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.modal header strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.modal header button{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:13px}
+.modal iframe{flex:1;min-height:420px;border:0;background:#fff}
+@media (min-width:680px){.baris{grid-template-columns:1fr auto}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="top"><span class="logo" aria-hidden="true">E</span><div><strong>Emergen</strong><small>AI App Builder — dari ide jadi aplikasi</small></div></div>
+  <section class="hero" aria-labelledby="judul-hero">
+    <h1 id="judul-hero">Tulis idenya. Emergen menyusun aplikasinya.</h1>
+    <p>Contoh: toko online, chat AI, dasbor, atau landing page. Proyek tersimpan di perangkat ini.</p>
+    <form id="form-buat" class="form" novalidate>
+      <label for="ide">Ide aplikasi</label>
+      <textarea id="ide" placeholder="Contoh: toko online dengan katalog, keranjang, dan checkout"></textarea>
+      <div class="baris">
+        <label><span class="sr-only">Jenis aplikasi</span><select id="jenis">
+          <option value="Landing Page">Landing Page</option>
+          <option value="Toko Online">Toko Online</option>
+          <option value="Chat AI">Chat AI</option>
+          <option value="Dasbor">Dasbor</option>
+        </select></label>
+        <button type="submit" class="btn" id="buat">Buat aplikasi</button>
+      </div>
+      <p id="galat" class="galat" role="alert" hidden></p>
+    </form>
+    <div class="chips">
+      <button type="button" class="chip" data-isi="Toko online ala marketplace dengan katalog produk, keranjang, kupon, dan checkout">Toko ala Shopee</button>
+      <button type="button" class="chip" data-isi="Chat AI ala Claude dengan riwayat percakapan dan tema gelap">Chat ala Claude</button>
+      <button type="button" class="chip" data-isi="Dasbor analitik penjualan dengan grafik dan ringkasan">Dasbor analitik</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="judul-proyek">
+    <h2 id="judul-proyek">Proyek dibuat</h2>
+    <div id="grid" class="grid"></div>
+    <p id="kosong" class="kosong">Belum ada proyek. Tulis ide di atas lalu tekan “Buat aplikasi”.</p>
+  </section>
+</main>
+<div id="modal" class="modal" hidden>
+  <div class="kotak" role="dialog" aria-modal="true" aria-label="Pratinjau aplikasi">
+    <header><strong id="modal-judul">Pratinjau</strong><button type="button" id="tutup">Tutup</button></header>
+    <iframe id="modal-frame" title="Pratinjau aplikasi" sandbox="allow-scripts"></iframe>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var KUNCI = 'emergen-v1';
+  var proyek = [];
+  try {
+    var simpanan = JSON.parse(localStorage.getItem(KUNCI) || 'null');
+    if (Array.isArray(simpanan)) proyek = simpanan;
+  } catch (e) {}
+  function el(id) { return document.getElementById(id); }
+  function simpan() { try { localStorage.setItem(KUNCI, JSON.stringify(proyek)); } catch (e) {} }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function pratinjau(p) {
+    var warna = p.jenis === 'Toko Online' ? '#e8590c' : p.jenis === 'Chat AI' ? '#c96442' : p.jenis === 'Dasbor' ? '#22c55e' : '#7c5cff';
+    return '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;font-family:system-ui,sans-serif;background:#f7f7f5;color:#1f2328}header{background:' + warna + ';color:#fff;padding:22px}main{max-width:720px;margin:24px auto;padding:0 16px}.kartu{background:#fff;border:1px solid #e4e2dc;border-radius:14px;padding:16px;margin-bottom:12px}h1{margin:0;font-size:26px}h2{font-size:18px}</style></head><body><header><h1>' + esc(p.judul) + '</h1><p>' + esc(p.jenis) + '</p></header><main><div class="kartu"><h2>Brief</h2><p>' + esc(p.ide) + '</p></div><div class="kartu"><h2>Langkah berikutnya</h2><p>Template pratinjau Emergen. Gunakan prompt di Studio Aplikasi untuk versi lengkap dengan data dan formulir nyata.</p></div></main></body></html>';
+  }
+  function render() {
+    var grid = el('grid'); grid.innerHTML = '';
+    el('kosong').hidden = proyek.length > 0;
+    proyek.forEach(function (p) {
+      var k = document.createElement('article'); k.className = 'proyek';
+      var h = document.createElement('h3'); h.textContent = p.judul;
+      var d = document.createElement('p'); d.textContent = p.ide;
+      var kaki = document.createElement('div'); kaki.className = 'kaki';
+      var b = document.createElement('span'); b.className = 'badge'; b.textContent = p.jenis;
+      var buka = document.createElement('button'); buka.type = 'button'; buka.className = 'chip'; buka.textContent = 'Buka pratinjau';
+      buka.onclick = function () { el('modal-judul').textContent = p.judul; el('modal-frame').srcdoc = pratinjau(p); el('modal').hidden = false; };
+      var hapus = document.createElement('button'); hapus.type = 'button'; hapus.className = 'hapus'; hapus.textContent = 'Hapus';
+      hapus.onclick = function () { proyek = proyek.filter(function (x) { return x.id !== p.id; }); simpan(); render(); };
+      kaki.appendChild(b); kaki.appendChild(buka); kaki.appendChild(hapus);
+      k.appendChild(h); k.appendChild(d); k.appendChild(kaki); grid.appendChild(k);
+    });
+  }
+  el('form-buat').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var ide = el('ide').value.trim(); var galat = el('galat');
+    if (ide.length < 4) { galat.textContent = 'Tulis ide aplikasi minimal 4 karakter.'; galat.hidden = false; el('ide').focus(); return; }
+    galat.hidden = true;
+    var jenis = el('jenis').value;
+    var p = { id: 'p' + Date.now().toString(36), judul: ide.slice(0, 36), ide: ide, jenis: jenis, waktu: Date.now() };
+    proyek.unshift(p); simpan(); render();
+    el('ide').value = '';
+    el('modal-judul').textContent = p.judul; el('modal-frame').srcdoc = pratinjau(p); el('modal').hidden = false;
+  });
+  document.querySelectorAll('.chip[data-isi]').forEach(function (c) {
+    c.addEventListener('click', function () { el('ide').value = c.getAttribute('data-isi'); el('ide').focus(); });
+  });
+  el('tutup').addEventListener('click', function () { el('modal').hidden = true; });
+  el('modal').addEventListener('click', function (e) { if (e.target === el('modal')) el('modal').hidden = true; });
+  render();
+})();
+</script>
+</body>
+</html>`;
+
 export const READY_TEMPLATES: ReadyTemplate[] = [
   {
     id: 'marketplace',
@@ -687,5 +1002,21 @@ export const READY_TEMPLATES: ReadyTemplate[] = [
     highlights: ['Formulir 6 kolom + persetujuan', 'Validasi NIK/email + ringkasan galat', 'Nomor tiket + cek status', 'Aksesibilitas: skip link, label, fokus, kontras'],
     prompt: 'Portal layanan pemerintah satu halaman: formulir permohonan layanan warga dengan validasi, nomor tiket, cek status, tabel permohonan, dan aksesibilitas penuh.',
     html: PEMERINTAH_HTML,
+  },
+  {
+    id: 'claude-chat',
+    name: 'AI Chat ala Claude',
+    blurb: 'Sidebar percakapan, gelembung chat, riwayat lokal, tema terang/gelap',
+    highlights: ['Percakapan baru + daftar riwayat', 'Kirim dengan Enter, Shift+Enter baris baru', 'Balasan lokal tiruan siap diganti API', 'Tema terang/gelap tersimpan'],
+    prompt: 'Aplikasi chat AI ala Claude satu halaman: sidebar daftar percakapan, percakapan baru, gelembung pesan pengguna dan asisten, input dengan Enter untuk kirim, riwayat tersimpan di localStorage, dan tombol tema terang/gelap.',
+    html: CLAUDE_CHAT_HTML,
+  },
+  {
+    id: 'emergen',
+    name: 'Platform AI ala Emergen',
+    blurb: 'AI app builder: tulis ide, pilih jenis, daftar proyek, pratinjau',
+    highlights: ['Form ide + pilihan jenis aplikasi', 'Chip ide cepat: toko, chat, dasbor', 'Daftar proyek tersimpan lokal', 'Pratinjau proyek di dalam modal'],
+    prompt: 'Platform AI app builder ala Emergen: halaman gelap dengan form ide aplikasi, pilihan jenis (landing page, toko online, chat AI, dasbor), tombol buat, daftar proyek tersimpan di localStorage, dan modal pratinjau aplikasi.',
+    html: EMERGEN_HTML,
   },
 ];

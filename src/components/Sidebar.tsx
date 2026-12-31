@@ -23,6 +23,7 @@ export const NAV: { id: Tab; label: string; icon: typeof Sparkles; hint: string 
   { id: 'translate', label: 'Studio Terjemah', icon: Languages, hint: 'Terjemah teks & dokumen, ekspor' },
   { id: 'notes', label: 'Studio Catatan', icon: NotebookPen, hint: 'Notulen Markdown, simpan otomatis' },
   { id: 'app', label: 'Studio Aplikasi', icon: Blocks, hint: 'AI bikin aplikasi + pratinjau' },
+  { id: 'apppro', label: 'Studio Aplikasi Pro', icon: Sparkles, hint: 'Buat aplikasi ala BukaLapak, Shopee, Claude, Emergen.sh + pratinjau' },
   { id: 'bangunapp', label: 'Bangun Aplikasi', icon: Hammer, hint: 'Brief → aplikasi HTML satu berkas + pratinjau' },
   { id: 'website', label: 'Studio Website', icon: Globe, hint: 'Situs lengkap + pratinjau' },
   { id: 'tiens', label: 'Studio Website Tiens', icon: Globe, hint: 'Peluncur situs Tiens' },

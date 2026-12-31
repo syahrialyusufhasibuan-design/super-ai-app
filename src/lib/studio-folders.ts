@@ -24,7 +24,7 @@ export interface StudioFolder {
 export const STUDIO_FOLDERS: StudioFolder[] = [
   { id: 'tulisan', label: 'Tulisan', hint: 'Teks, surat, catatan, terjemahan', tabs: ['translate', 'notes', 'copywriting', 'creative', 'surat', 'ringkas', 'chatai'] },
   { id: 'iklan', label: 'Iklan', hint: 'Kampanye, naskah iklan, pesan pelanggan', tabs: ['ads', 'metaads', 'whatsappadmin', 'headline'] },
-  { id: 'website', label: 'Website', hint: 'Situs, aplikasi web, landing page', tabs: ['website', 'tiens', 'admin', 'app', 'bangunapp', 'landingpage', 'seo'] },
+  { id: 'website', label: 'Website', hint: 'Situs, aplikasi web, landing page', tabs: ['website', 'tiens', 'admin', 'app', 'apppro', 'bangunapp', 'landingpage', 'seo'] },
   { id: 'kode', label: 'Kode', hint: 'Agen kode dan editor kode', tabs: ['coder', 'aicode', 'json', 'vibecoding'] },
   {
     id: 'video',

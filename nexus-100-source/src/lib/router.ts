@@ -24,6 +24,7 @@ export type WorkspaceTab =
   | 'translate'
   | 'notes'
   | 'app'
+  | 'apppro'
   | 'website'
   | 'tiens'
   | 'coder'
@@ -92,7 +93,7 @@ export type WorkspaceTab =
   | 'admin';
 
 export const TAB_SEQUENCE: WorkspaceTab[] = [
-  'home', 'satu', 'globalsearch', 'catalog', 'manager', 'aistudio', 'karyawan', 'chat', 'chatai', 'search', 'translate', 'notes', 'app', 'bangunapp', 'website', 'tiens', 'coder', 'aicode', 'reason', 'design', 'game', 'ads', 'image', 'photo', 'database', 'video',   'film', 'dramina', 'animation', 'animation3d', 'animation4d', 'game2d', 'game4d',   'klipper', 'copywriting', 'creative', 'videoeditor', 'metaads', 'landingpage', 'whatsappadmin',
+  'home', 'satu', 'globalsearch', 'catalog', 'manager', 'aistudio', 'karyawan', 'chat', 'chatai', 'search', 'translate', 'notes', 'app', 'apppro', 'bangunapp', 'website', 'tiens', 'coder', 'aicode', 'reason', 'design', 'game', 'ads', 'image', 'photo', 'database', 'video',   'film', 'dramina', 'animation', 'animation3d', 'animation4d', 'game2d', 'game4d',   'klipper', 'copywriting', 'creative', 'videoeditor', 'metaads', 'landingpage', 'whatsappadmin',
   'promptvideo', 'data', 'files', 'fileeditor', 'arsipcdocx', 'arsipqoder', 'arsipgameku', 'arsiptekken', 'voice', 'music',   'doc', 'dakwah', 'vibecoding', 'appsscript', 'videotrimmer', 'surat', 'slide', 'pdf',
   'wordstudio', 'excelstudio', 'pptstudio', 'accessstudio', 'jpgstudio', 'audiostudio', 'textstudio', 'archivestudio',
   'ringkas', 'headline', 'seo', 'json', 'srt', 'palet', 'level', 'tabel', 'daftar', 'sitasi',
@@ -149,6 +150,14 @@ const RULES: Rule[] = [
       /\b(buat aplikasi lengkap.*berkas|pisahkan html css js|modular)\b/i,
     ],
     reason: 'Butuh akses penuh baca/tulis/uji multi-berkas → Coder Agent',
+  },
+  {
+    id: 'app-pro',
+    tab: 'apppro',
+    mode: 'builder',
+    weight: 13,
+    patterns: [/\b(bukalapak|shopee|claude|emergen(?:\.sh)?|marketplace|toko online)\b/i],
+    reason: 'Ingin aplikasi ala marketplace/AI chat → Studio Aplikasi Pro',
   },
   {
     id: 'app-builder',
@@ -726,6 +735,7 @@ export const TAB_LABEL: Record<WorkspaceTab, string> = {
   translate: 'Studio Terjemah',
   notes: 'Studio Catatan',
   app: 'Studio Aplikasi',
+  apppro: 'Studio Aplikasi Pro',
   website: 'Studio Website',
   tiens: 'Studio Website Tiens',
   coder: 'Qoder Agent',

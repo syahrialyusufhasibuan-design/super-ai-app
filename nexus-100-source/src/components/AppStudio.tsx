@@ -54,6 +54,7 @@ import { downloadReport, parseProjectJson, readProjectFile, safeFileName, unique
 import { qaToPrompt, runMobileAudit, runQa, summarize, type QaReport } from '@/lib/app-qa';
 import { AI_APP_TEMPLATES, TEMPLATES, WEBSITE_TEMPLATES, withTemplate } from '@/lib/templates';
 import { READY_TEMPLATES, type ReadyTemplate } from '@/lib/ready-templates';
+import { defaultSpec, normalizeSpec, resolveAppSpec, runSpecChecks, SPEC_PROMPT, specToPrompt, type AppSpec, type SpecCheckResult } from '@/lib/app-contract';
 import { usePromptSeed } from '@/lib/hooks';
 import { useWorkspaceAiAttachments, WorkspaceAttachmentDock } from './WorkspaceAttachments';
 import { useStudioSendResult } from './SendToServiceBar';
@@ -86,6 +87,15 @@ const IDEAS = [
   'Kalkulator iuran bulanan warga dengan tabel daftar pembayar dan rekap bulan ini',
 ];
 
+const PRO_IDEAS = [
+  'Marketplace ala BukaLapak/Shopee: katalog produk, kategori, flash sale, keranjang, kupon, ongkir, checkout, lacak pesanan, chat penjual',
+  'Toko online ala Shopee: beranda, pencarian, detail produk, ulasan, keranjang, voucher, riwayat pesanan, dan profil pembeli',
+  'Chat AI ala Claude: sidebar percakapan, riwayat lokal, jawaban markdown + blok kode, tema terang/gelap, pintasan keyboard',
+  'Platform AI ala Emergen.sh: tulis ide aplikasi, pilih jenis, daftar proyek, pratinjau langsung, dan ekspor HTML',
+  'Aplikasi pesan ala WhatsApp: daftar chat, gelembung pesan, centang dibaca, balasan otomatis, cari chat',
+  'Dasbor SaaS ala Stripe: pendapatan, pelanggan, faktur, grafik, filter tanggal, ekspor CSV',
+];
+
 const UPGRADE_PROMPT =
   'TINGKATKAN aplikasi di atas supaya lebih canggih dan tetap kompatibel dengan data lama: ' +
   '1) mode terang/gelap yang tersimpan di localStorage, 2) ekspor dan impor data JSON, ' +
@@ -109,8 +119,9 @@ export default function AppStudio({
   onQuota: (ms: number) => void;
   seed?: PromptSeed | null;
   onSeedApplied?: () => void;
-  preset?: 'app' | 'website';
+  preset?: 'app' | 'website' | 'pro';
 }) {
+  const judulStudio = preset === 'website' ? 'Studio Website' : preset === 'pro' ? 'Studio Aplikasi Pro' : 'Studio Aplikasi';
   usePromptSeed(promptSeed, (t) => setIdea(t), onSeedApplied);
   const { attachments: lampiran, errors: lampiranErrors } = useWorkspaceAiAttachments();
   const [idea, setIdea] = useState('');
@@ -134,13 +145,16 @@ export default function AppStudio({
   const [qa, setQa] = useState<QaReport | null>(null);
   const [qaBusy, setQaBusy] = useState(false);
   const [qaAuto, setQaAuto] = useState(false);
+  const [contract, setContract] = useState<AppSpec | null>(null);
+  const [specResults, setSpecResults] = useState<SpecCheckResult[] | null>(null);
+  const testSpec = useRef<AppSpec | null>(null);
   const [harness, setHarness] = useState<{ key: string; html: string; seed: AppSeed; stage: 'qa' | 'mobile' } | null>(null);
 
   useStudioSendResult({
-    studio: preset === 'website' ? 'website' : 'app',
-    title: project?.name || (preset === 'website' ? 'Studio Website' : 'Studio Aplikasi'),
+    studio: preset === 'website' ? 'website' : preset === 'pro' ? 'apppro' : 'app',
+    title: project?.name || judulStudio,
     brief: idea.slice(0, 4000),
-    fileName: `${safeFileName(project?.name || (preset === 'website' ? 'situs' : 'aplikasi'), preset)}.html`,
+    fileName: `${safeFileName(project?.name || (preset === 'website' ? 'situs' : preset === 'pro' ? 'aplikasi-pro' : 'aplikasi'), preset)}.html`,
     mime: 'text/html',
     content: project?.html ?? '',
   });
@@ -153,7 +167,10 @@ export default function AppStudio({
   useEffect(() => {
     setApps(loadApps());
     const saved = loadApps()[0];
-    if (saved) setProject(saved);
+    if (saved) {
+      setProject(saved);
+      setContract(saved.spec ?? null);
+    }
     // Cetak biru dari Studio Desain menunggu di sini sekali saja.
     const hand = takeHandoff();
     if (hand) {
@@ -192,7 +209,17 @@ export default function AppStudio({
       void (async () => {
         try {
           if (harness.stage === 'qa') {
-            desktopQa.current = await runQa(win);
+            const report = await runQa(win);
+            let results: SpecCheckResult[] | null = null;
+            if (testSpec.current) {
+              results = await runSpecChecks(win, testSpec.current, harness.html);
+              setSpecResults(results);
+            }
+            // Kriteria kontrak masuk sebagai langkah uji tersendiri supaya kegagalannya ikut menentukan lulus/tidak.
+            const specSteps = results
+              ? results.map((r) => ({ name: `Kontrak: ${r.label}`, ok: r.ok, detail: r.detail, kind: 'check' as const }))
+              : [];
+            desktopQa.current = specSteps.length ? { ...report, steps: [...report.steps, ...specSteps] } : report;
             // Bingkai baru khusus layar HP: dimuat ulang dari awal supaya media query ikut teruji.
             setHarness({ ...harness, key: `${harness.key}-hp`, stage: 'mobile' });
             return;
@@ -241,13 +268,15 @@ export default function AppStudio({
 
   const test = (why: 'auto' | 'manual', target = project) => {
     if (!target) return;
+    testSpec.current = target.spec ?? null;
+    setSpecResults(null);
     desktopQa.current = null;
     setQaBusy(true);
     setQaAuto(why === 'auto');
     setHarness({ key: `${Date.now()}`, html: target.html, seed: loadAppData(target.id), stage: 'qa' });
   };
 
-  const ask = async (messages: Turn[], base: AppProject | null, seedHtml = '', revNote = '') => {
+  const ask = async (messages: Turn[], base: AppProject | null, seedHtml = '', revNote = '', spec: AppSpec | null = base?.spec ?? null) => {
     setBusy(true);
     setError(lampiranErrors.join('\n'));
     setNote('AI sedang menulis aplikasinya — 1-2 menit pada penyedia gratis.');
@@ -362,6 +391,7 @@ export default function AppStudio({
         messages: trimHistory([...messages, ...raws.map((r) => ({ role: 'assistant' as const, content: r }))]),
         updatedAt: Date.now(),
         history: withRevision(base, html, revNote ? `${revNote} — ${intent}` : intent),
+        spec: spec ?? undefined,
       };
       setProject(proj);
       setApps(saveApp(proj));
@@ -382,6 +412,7 @@ export default function AppStudio({
   const pakaiTemplateSiap = (tpl: ReadyTemplate) => {
     if (busy) return;
     const baseId = `template-${tpl.id}`;
+    const tplSpec = preset === 'pro' ? defaultSpec(tpl.prompt, tpl.name) : null;
     const app: AppProject = {
       id: uniqueProjectId(baseId, apps.some((a) => a.id === baseId)),
       name: tpl.name,
@@ -390,9 +421,12 @@ export default function AppStudio({
       messages: [{ role: 'user', content: tpl.prompt }],
       updatedAt: Date.now(),
       history: [],
+      spec: tplSpec ?? undefined,
     };
     setApps(saveApp(app));
     setProject(app);
+    setContract(tplSpec);
+    setSpecResults(null);
     setIdea(tpl.prompt);
     setPublish(null);
     setQa(null);
@@ -405,9 +439,78 @@ export default function AppStudio({
     test('auto', app);
   };
 
+  /** Tahap 1 kontrak-first: minta model menyusun spesifikasi + kriteria penerimaan sebelum HTML. */
+  const generateSpec = async (brief: string): Promise<AppSpec> => {
+    setBusy(true);
+    setError('');
+    setNote('Menyusun kontrak aplikasi: ringkasan dan kriteria penerimaan…');
+    setStream('');
+    const c = new AbortController();
+    ctrl.current = c;
+    let out = '';
+    const tuned = { ...settings, maxTokens: Math.max(settings.maxTokens, 1400) };
+    try {
+      await new Promise<void>((resolve, reject) => {
+        streamChat(
+          { messages: [{ role: 'user', content: `${SPEC_PROMPT}\n\nIDE APLIKASI:\n${brief}` }], mode: 'builder', settings: tuned },
+          {
+            onDelta: (t) => {
+              out += t;
+            },
+            onDone: () => resolve(),
+            onError: (msg, retryAfterMs) => {
+              if (retryAfterMs) onQuota(retryAfterMs);
+              reject(new Error(msg));
+            },
+          },
+          c.signal,
+        ).catch(reject);
+      });
+    } catch (e) {
+      setBusy(false);
+      ctrl.current = null;
+      if ((e as Error)?.name === 'AbortError') {
+        setNote('Dihentikan. Kontrak belum jadi, jadi kode belum ditulis.');
+      } else {
+        setError(e instanceof Error ? e.message : 'Gagal menyusun kontrak aplikasi');
+      }
+      throw e;
+    }
+    ctrl.current = null;
+    return resolveAppSpec(out, brief);
+  };
+
+  const buildWithContract = async (brief: string) => {
+    let spec: AppSpec;
+    try {
+      spec = await generateSpec(brief);
+    } catch {
+      return;
+    }
+    setContract(spec);
+    setSpecResults(null);
+    setNote('Kontrak aplikasi siap. AI menulis aplikasi sesuai kontrak — 1-2 menit pada penyedia gratis.');
+    void ask([{ role: 'user', content: `${specToPrompt(spec)}\n\nIDE APLIKASI:\n${brief}` }], null, '', 'Kontrak aplikasi', spec);
+  };
+
   const build = () => {
     if (!idea.trim()) return setError('Tulis dulu ide aplikasinya.');
-    void ask([{ role: 'user', content: preset === 'website' ? `Buat situs web lengkap (multi-halaman, navigasi, formulir kontak, SEO dasar, responsif): ${idea.trim()}` : `Buat aplikasi web: ${idea.trim()}` }], null);
+    if (preset === 'pro') {
+      void buildWithContract(idea.trim());
+      return;
+    }
+    void ask(
+      [
+        {
+          role: 'user',
+          content:
+            preset === 'website'
+              ? `Buat situs web lengkap (multi-halaman, navigasi, formulir kontak, SEO dasar, responsif): ${idea.trim()}`
+              : `Buat aplikasi web: ${idea.trim()}`,
+        },
+      ],
+      null,
+    );
   };
 
   const revise = (instruction: string) => {
@@ -570,10 +673,13 @@ export default function AppStudio({
         messages: Array.isArray(data.messages) ? data.messages : [],
         updatedAt: Date.now(),
         history: Array.isArray(data.history) ? data.history : [],
+        spec: normalizeSpec(data.spec) ?? undefined,
       };
       const next = saveApp(app);
       setApps(next);
       setProject(next[0] || app);
+      setContract(app.spec ?? null);
+      setSpecResults(null);
       setNonce((n) => n + 1);
       setNote('Proyek diimpor. Kode dipulihkan; data aplikasi (localStorage) tidak ikut.');
     } catch (e) {
@@ -602,9 +708,15 @@ export default function AppStudio({
         <WorkspaceAttachmentDock inline title="Lampiran Studio Aplikasi" />
         <div>
           <h2 className="flex items-center gap-2 text-xl font-bold text-white">
-            <Blocks className="h-5 w-5 text-teal-400" /> {preset === 'website' ? 'Studio Website' : 'Studio Aplikasi'}
+            <Blocks className="h-5 w-5 text-teal-400" /> {judulStudio}
           </h2>
-          <p className="text-sm text-zinc-400">{preset === 'website' ? 'Ceritakan situsnya — AI menulis berkasnya (multi-halaman, navigasi, formulir, SEO dasar), mengujinya sendiri, lalu memperbaiki bug yang ia temukan.' : 'Ceritakan aplikasinya — AI menulis berkasnya, mengujinya sendiri, lalu memperbaiki bug yang ia temukan.'}</p>
+          <p className="text-sm text-zinc-400">
+            {preset === 'website'
+              ? 'Ceritakan situsnya — AI menulis berkasnya (multi-halaman, navigasi, formulir, SEO dasar), mengujinya sendiri, lalu memperbaiki bug yang ia temukan.'
+              : preset === 'pro'
+                ? 'Buat aplikasi lengkap ala BukaLapak, Shopee, Claude, Emergen.sh, dan lainnya — katalog toko, chat AI, dasbor, atau platform. AI menulis berkasnya, mengujinya, lalu memperbaiki bug-nya sendiri.'
+                : 'Ceritakan aplikasinya — AI menulis berkasnya, mengujinya sendiri, lalu memperbaiki bug yang ia temukan.'}
+          </p>
         </div>
 
         <div className="glass rounded-2xl p-3">
@@ -640,11 +752,17 @@ export default function AppStudio({
             value={idea}
             onChange={(e) => setIdea(e.target.value)}
             rows={4}
-            placeholder={preset === 'website' ? 'Contoh: situs landing page produk SaaS dengan hero, fitur, harga, dan CTA' : 'Contoh: aplikasi pencatat kunjungan warga dengan tabel riwayat dan tombol unduh CSV'}
+            placeholder={
+              preset === 'website'
+                ? 'Contoh: situs landing page produk SaaS dengan hero, fitur, harga, dan CTA'
+                : preset === 'pro'
+                  ? 'Contoh: marketplace ala Shopee/BukaLapak dengan katalog, keranjang, kupon, dan checkout'
+                  : 'Contoh: aplikasi pencatat kunjungan warga dengan tabel riwayat dan tombol unduh CSV'
+            }
             className="input resize-none text-sm"
           />
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {(preset === 'website' ? WEBSITE_IDEAS : IDEAS).map((s) => (
+            {(preset === 'website' ? WEBSITE_IDEAS : preset === 'pro' ? PRO_IDEAS : IDEAS).map((s) => (
               <button key={s} onClick={() => setIdea(s)} className="chip !text-[10px] hover:border-teal-400/50 hover:text-teal-200">
                 {s.slice(0, 30)}…
               </button>
@@ -673,6 +791,40 @@ export default function AppStudio({
             </button>
           )}
         </div>
+
+        {contract && (
+          <div className="glass rounded-2xl p-3" data-testid="app-contract">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-white">Kontrak aplikasi</h3>
+              <span className="rounded-full bg-teal-500/15 px-2 py-0.5 text-[9px] font-medium text-teal-300">sebelum kode</span>
+            </div>
+            <p className="mt-1 text-[11px] font-medium text-zinc-200">{contract.title}</p>
+            {contract.summary && <p className="mt-0.5 text-[10.5px] leading-relaxed text-zinc-500">{contract.summary}</p>}
+            <ul className="mt-2 space-y-1">
+              {contract.checks.map((c, i) => {
+                const r = specResults?.[i];
+                return (
+                  <li
+                    key={`${c.type}-${i}`}
+                    data-testid="app-contract-check"
+                    data-ok={r ? (r.ok ? 'true' : 'false') : 'pending'}
+                    className={`flex gap-1.5 text-[11px] ${r ? (r.ok ? 'text-emerald-200' : 'text-rose-200') : 'text-zinc-400'}`}
+                  >
+                    {r ? (
+                      r.ok ? <Check className="mt-0.5 h-3 w-3 shrink-0" /> : <X className="mt-0.5 h-3 w-3 shrink-0" />
+                    ) : (
+                      <span className="mt-0.5 h-3 w-3 shrink-0 rounded-full border border-white/20" />
+                    )}
+                    <span>
+                      {c.label}
+                      {r && !r.ok ? ` — ${r.detail}` : ''}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
 
                 {project && (
           <div className="glass rounded-2xl p-3">
@@ -743,6 +895,8 @@ export default function AppStudio({
                   <button
                     onClick={() => {
                       setProject(a);
+                      setContract(a.spec ?? null);
+                      setSpecResults(null);
                       setPublish(a.publish ? { url: a.publish.url, siteId: a.publish.siteId, warnings: [] } : null);
                       setView('preview');
                       setNonce((n) => n + 1);
@@ -785,7 +939,7 @@ export default function AppStudio({
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <div className="flex overflow-hidden rounded-lg border border-white/10 text-xs">
             {(['preview', 'qa', 'code'] as const).map((v) => (
-              <button key={v} onClick={() => setView(v)} className={`px-3 py-1.5 ${view === v ? 'bg-white/15 text-white' : 'text-zinc-400 hover:bg-white/5'}`}>
+              <button key={v} data-testid={`app-view-${v}`} onClick={() => setView(v)} className={`px-3 py-1.5 ${view === v ? 'bg-white/15 text-white' : 'text-zinc-400 hover:bg-white/5'}`}>
                 {v === 'preview' ? 'Pratinjau' : v === 'code' ? 'Kode' : `Uji${qa ? (qa.ok ? ' ✓' : ' ✕') : ''}`}
               </button>
             ))}
@@ -991,7 +1145,11 @@ export default function AppStudio({
           </div>
         ) : !project ? (
           <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-zinc-500">
-            {preset === 'website' ? 'Tuliskan ide situs di kiri, lalu tekan Bangun situs. Hasilnya diuji otomatis, diperbaiki sendiri, dan bisa diunduh sebagai satu berkas HTML.' : 'Tuliskan ide aplikasi di kiri, lalu tekan Bangun aplikasi. Hasilnya diuji otomatis, diperbaiki sendiri, dan bisa diunduh sebagai satu berkas HTML.'}
+            {preset === 'website'
+              ? 'Tuliskan ide situs di kiri, lalu tekan Bangun situs. Hasilnya diuji otomatis, diperbaiki sendiri, dan bisa diunduh sebagai satu berkas HTML.'
+              : preset === 'pro'
+                ? 'Tulis ide aplikasi ala BukaLapak, Shopee, Claude, atau Emergen di kiri, lalu tekan Bangun aplikasi. Hasilnya diuji otomatis, diperbaiki sendiri, dan bisa diunduh sebagai satu berkas HTML.'
+                : 'Tuliskan ide aplikasi di kiri, lalu tekan Bangun aplikasi. Hasilnya diuji otomatis, diperbaiki sendiri, dan bisa diunduh sebagai satu berkas HTML.'}
           </div>
         ) : null}
       </div>

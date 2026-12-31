@@ -1,5 +1,6 @@
 import { workspaceKey } from './profiles';
 import type { PublishInfo } from './types';
+import type { AppSpec } from './app-contract';
 
 export interface AppRevision {
   html: string;
@@ -17,6 +18,8 @@ export interface AppProject {
   history?: AppRevision[];
   /** Situs HTTPS terakhir tempat aplikasi ini diterbitkan lewat tombol Publikasikan. */
   publish?: PublishInfo;
+  /** Kontrak aplikasi (spesifikasi + kriteria penerimaan) dari Studio Aplikasi Pro. */
+  spec?: AppSpec;
 }
 
 const KEY = 'superai.apps.v1';

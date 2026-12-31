@@ -437,12 +437,31 @@ export const STUDIO_ARSIP_TEKKEN: StudioModule = {
   tags: ['arsip', 'zip', 'lampiran', 'tekken', 'game', 'peluncur'],
 };
 
+export const STUDIO_APP_PRO: StudioModule = {
+  id: 'studio-aplikasi-pro',
+  number: STUDIO_TOTAL + 5,
+  title: 'Studio Aplikasi Pro',
+  description: 'Buat aplikasi lengkap ala BukaLapak, Shopee, Claude, Emergen.sh, dan lainnya dengan pratinjau, uji otomatis, serta unduh HTML/PWA.',
+  categoryId: 'teknik',
+  categoryLabel: 'Teknik & Industri',
+  domainId: 'perangkat-lunak',
+  domainLabel: 'Perangkat Lunak',
+  intentId: 'aplikasi',
+  variantId: 'panduan-praktis-ringkas',
+  engine: 'apppro',
+  mode: 'builder',
+  output: 'aplikasi web lengkap dengan pratinjau, uji otomatis, riwayat versi, dan unduhan HTML/PWA',
+  prompt: 'MODUL: Studio Aplikasi Pro\nBIDANG: Perangkat Lunak\nKONTEKS: aplikasi web siap pakai ala marketplace (BukaLapak/Shopee), chat AI (Claude), platform AI builder (Emergen.sh), dan jenis lain.\nJENIS: Studio Aplikasi Pro\nMACAM: Panduan Praktis Ringkas\nTUJUAN: Ubah ide menjadi aplikasi web satu berkas yang berjalan, lengkap dengan data contoh, penyimpanan lokal, validasi, dan tata letak rapi di ponsel.\nHASIL AKHIR: berkas HTML lengkap berisi katalog, keranjang, chat, dasbor, atau formulir sesuai ide; pratinjau hidup; dan uji otomatis.\nATURAN: Jangan memakai alert/confirm/prompt, jangan mengarang dependensi atau data resmi, dan pastikan semua tombol berfungsi nyata.\n\nBuat versi awal yang bisa langsung dipakai. Tulis dengan bahasa yang hangat dan mudah dipahami orang awam; jelaskan istilah teknis sekali saja, lalu pakai kata sehari-hari. Jika data belum tersedia, gunakan contoh fiktif dan beri label “contoh”.',
+  tags: ['aplikasi', 'marketplace', 'chat ai', 'claude', 'emergen', 'bukalapak', 'shopee', 'pro'],
+};
+
 /** Studio tambahan yang tidak dihitung dalam 1.100.000 modul katalog. */
 export const STUDIO_TAMBAHAN: StudioModule[] = [
   STUDIO_ARSIP_CDOCX,
   STUDIO_ARSIP_QODER,
   STUDIO_ARSIP_GAMEKU,
   STUDIO_ARSIP_TEKKEN,
+  STUDIO_APP_PRO,
 ];
 
 export const STUDIO_CATEGORIES = CATEGORIES.map(({ id, label, domains }) => ({
@@ -797,7 +816,7 @@ export function workTypeCountInList(workTypeIds: readonly string[], list: readon
 
 export function validateStudioCatalog(): string[] {
   const errors: string[] = [];
-  const engines = new Set<WorkspaceTab>(['chat', 'search', 'translate', 'notes', 'app', 'website', 'coder', 'aicode', 'reason', 'design', 'game', 'ads', 'image', 'photo', 'database', 'video', 'film', 'dramina', 'animation', 'animation3d', 'animation4d', 'game2d', 'game4d', 'klipper', 'copywriting', 'videoeditor', 'metaads', 'landingpage', 'whatsappadmin', 'promptvideo', 'data', 'files', 'fileeditor', 'arsipcdocx', 'arsipqoder', 'arsipgameku', 'arsiptekken', 'voice', 'music', 'dakwah', 'vibecoding', 'appsscript', 'videotrimmer', 'doc', 'surat', 'slide', 'pdf']);
+  const engines = new Set<WorkspaceTab>(['chat', 'search', 'translate', 'notes', 'app', 'apppro', 'website', 'coder', 'aicode', 'reason', 'design', 'game', 'ads', 'image', 'photo', 'database', 'video', 'film', 'dramina', 'animation', 'animation3d', 'animation4d', 'game2d', 'game4d', 'klipper', 'copywriting', 'videoeditor', 'metaads', 'landingpage', 'whatsappadmin', 'promptvideo', 'data', 'files', 'fileeditor', 'arsipcdocx', 'arsipqoder', 'arsipgameku', 'arsiptekken', 'voice', 'music', 'dakwah', 'vibecoding', 'appsscript', 'videotrimmer', 'doc', 'surat', 'slide', 'pdf']);
   if (STUDIO_TOTAL !== 1_100_000) errors.push(`Jumlah modul ${STUDIO_TOTAL}, seharusnya 1.100.000.`);
   if (CATEGORIES.length !== 10) errors.push(`Jumlah kategori ${CATEGORIES.length}, seharusnya 10.`);
   if (DOMAIN_COUNT !== 100) errors.push(`Jumlah bidang ${DOMAIN_COUNT}, seharusnya 100.`);

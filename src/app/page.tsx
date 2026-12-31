@@ -504,6 +504,7 @@ export default function Home() {
           {tab === 'photo' && <PhotoStudio settings={settings} {...seedProps} />}
           {tab === 'database' && <DatabaseStudio {...seedProps} />}
           {tab === 'app' && <AppStudio settings={settings} onQuota={setCooldownFor} {...seedProps} />}
+          {tab === 'apppro' && <AppStudio settings={settings} onQuota={setCooldownFor} preset="pro" {...seedProps} />}
           {tab === 'website' && <AppStudio settings={settings} onQuota={setCooldownFor} preset="website" {...seedProps} />}
           {tab === 'tiens' && <TiensStudio settings={settings} onQuota={setCooldownFor} />}
           {tab === 'admin' && (
