@@ -77,7 +77,10 @@ export function createProfile(name: string, copySettingsFrom?: unknown): Workspa
   saveProfiles([...profiles, profile]);
   if (copySettingsFrom) {
     try {
-      localStorage.setItem(workspaceKey('superai.settings.v1', profile.id), JSON.stringify(copySettingsFrom));
+      // Salinan profil tidak boleh membawa kunci API plaintext; brankas terenkripsi per profil.
+      const copy: Record<string, unknown> = { ...(copySettingsFrom as Record<string, unknown>) };
+      for (const key of ['openrouterKey', 'geminiKey', 'groqKey', 'customKey', 'anthropicKey', 'pixazoApiKey', 'netlifyToken']) copy[key] = '';
+      localStorage.setItem(workspaceKey('superai.settings.v1', profile.id), JSON.stringify(copy));
     } catch {
       /* profil tetap dibuat walau salinan pengaturan tidak muat */
     }

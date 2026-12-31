@@ -2,6 +2,7 @@ import type { Attachment, ChatRequest, ModeId, PanelShot, Settings, Source, UIMe
 import type { PrivacyFinding } from './privacy-guard';
 import type { ModelInfo } from './models';
 import { KODE_KUOTA_HABIS, pakaiKuotaAi, pesanKuotaHabis } from './plan';
+import { isStrictOffline, STRICT_OFFLINE_MESSAGE } from './offline-strict';
 
 export type { PanelShot };
 
@@ -34,6 +35,7 @@ export interface StreamHandlers {
 }
 
 async function fetchServer(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  if (isStrictOffline()) throw new Error(STRICT_OFFLINE_MESSAGE);
   try {
     return await fetch(input, init);
   } catch (error) {
@@ -43,6 +45,10 @@ async function fetchServer(input: RequestInfo | URL, init?: RequestInit): Promis
 }
 
 export async function streamChat(body: ChatRequest, h: StreamHandlers, signal: AbortSignal): Promise<void> {
+  if (isStrictOffline()) {
+    h.onError(STRICT_OFFLINE_MESSAGE);
+    return;
+  }
   const plan = body.settings?.plan === 'pro' ? 'pro' : 'free';
   if (!pakaiKuotaAi(plan).ok) {
     h.onError(pesanKuotaHabis(plan));
@@ -141,6 +147,7 @@ function cekKuotaJalur(url: string, body: unknown): void {
 }
 
 export async function postJson<T>(url: string, body: unknown, signal?: AbortSignal, timeoutMs = 60_000, extraHeaders?: Record<string, string>): Promise<T> {
+  if (isStrictOffline()) throw new Error(STRICT_OFFLINE_MESSAGE);
   cekKuotaJalur(url, body);
   const ctrl = new AbortController();
   let habis = false;

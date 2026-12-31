@@ -73,6 +73,8 @@ export interface Settings {
   pixazoApiKey: string;
   /** Personal access token Netlify untuk tombol Publikasikan PWA di Studio Aplikasi & Qoder Agent. */
   netlifyToken: string;
+  /** Mode offline ketat: blokir semua panggilan jaringan dari aplikasi. */
+  offlineMode: boolean;
   /** Model per jenis tugas: { chat, coding, coder, research, super } → 'provider:id' atau 'auto'. */
   models: Record<string, string>;
 }
@@ -209,5 +211,6 @@ export const DEFAULT_SETTINGS: Settings = {
   anthropicModel: 'claude-sonnet-5-5',
   pixazoApiKey: '',
   netlifyToken: '',
+  offlineMode: false,
   models: {},
 };

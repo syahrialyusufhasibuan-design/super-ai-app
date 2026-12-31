@@ -43,6 +43,7 @@ import { activeEmployeePrompt, loadEmployeeState, roleById } from '@/lib/employe
 import { activeProfileId } from '@/lib/profiles';
 import type { Tab } from './Sidebar';
 import { enqueueChat, queuedForConversation, subscribeOfflineQueue } from '@/lib/offline-queue';
+import { isStrictOffline, STRICT_OFFLINE_MESSAGE } from '@/lib/offline-strict';
 import type { ChatRequest, Conversation, ModeId, PanelShot, Settings, Source, UIMessage } from '@/lib/types';
 
 /** Chip yang selalu terlihat; sisanya masuk dropdown "Ahli lain" agar header tetap satu baris. */
@@ -258,7 +259,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
       );
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') {
-        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        const offline = typeof navigator !== 'undefined' && navigator.onLine === false && !isStrictOffline();
         // Koneksi putus tepat saat mengirim: antrekan permintaan agar berjalan otomatis nanti.
         if (offline && !acc) queueOffline(history);
         else setError(e instanceof Error ? e.message : 'Koneksi ke AI terputus.');
@@ -280,6 +281,10 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     }
     const text = (textOverride ?? draft).trim();
     if (busy) return;
+    if (isStrictOffline()) {
+      setError(STRICT_OFFLINE_MESSAGE);
+      return;
+    }
     const hasilLampiran = toChatAttachments(files);
     setLampiranWarning(hasilLampiran.errors.join('\n'));
     if (!text && !hasilLampiran.attachments.length) {

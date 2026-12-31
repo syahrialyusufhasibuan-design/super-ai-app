@@ -1,6 +1,14 @@
 import { DEFAULT_SETTINGS } from './types';
 import type { Conversation, Settings, UIMessage } from './types';
 import { workspaceKey } from './profiles';
+import {
+  getCachedSecrets,
+  isSecretSettingKey,
+  stripSecretFields,
+  updateVaultSecrets,
+  vaultStatus,
+  type SecretMap,
+} from './secret-vault';
 
 export { DEFAULT_SETTINGS };
 
@@ -60,7 +68,18 @@ export function loadSettingsBundle(): SettingsBundle {
   if (typeof window === 'undefined') return { settings: DEFAULT_SETTINGS, revision: {} };
   const raw = readJson<Partial<Settings>>(workspaceKey(K_SETTINGS), {});
   const revision = readJson<Record<string, number>>(workspaceKey(K_SETTINGS_REV), {});
-  return { settings: { ...DEFAULT_SETTINGS, ...raw }, revision };
+  const settings: Settings = { ...DEFAULT_SETTINGS, ...raw };
+  const vault = vaultStatus();
+  if (vault === 'unlocked') {
+    // Kunci rahasia hanya ada di brankas terenkripsi; gabungkan ke pengaturan selama sesi terbuka.
+    Object.assign(settings, getCachedSecrets());
+  } else if (vault === 'locked') {
+    // Brankas terkunci: jangan pernah pakai sisa kunci plaintext lama.
+    for (const field of Object.keys(settings) as (keyof Settings)[]) {
+      if (isSecretSettingKey(field)) (settings as unknown as Record<string, unknown>)[field] = '';
+    }
+  }
+  return { settings, revision };
 }
 
 export function loadSettings(): Settings {
@@ -76,8 +95,25 @@ export function saveSettings(s: Settings, changedKeys: (keyof Settings)[] = Obje
     const revision = readJson<Record<string, number>>(revKey, {});
     if (expected && changedKeys.some((field) => (revision[field] ?? 0) > (expected[field] ?? 0))) return false;
     const now = Date.now();
+    const vault = vaultStatus();
+    const secretChanged = changedKeys.filter(isSecretSettingKey);
+    if (vault === 'locked' && secretChanged.some((field) => String((s as unknown as Record<string, unknown>)[field] ?? '').trim() !== '')) {
+      laporkanGagal('Kunci API', new Error('brankas terkunci — buka brankas dulu untuk mengubah kunci'));
+      return false;
+    }
     for (const field of changedKeys) revision[field] = now;
-    localStorage.setItem(key, JSON.stringify({ ...latest, ...s }));
+    const next: Settings = { ...latest, ...s };
+    if (vault !== 'none') {
+      // Saat brankas ada, kunci rahasia tidak boleh pernah ditulis plaintext ke pengaturan.
+      if (vault === 'unlocked' && secretChanged.length) {
+        const patch: SecretMap = {};
+        for (const field of secretChanged) patch[field] = String((s as unknown as Record<string, unknown>)[field] ?? '');
+        void updateVaultSecrets(patch).catch(() => undefined);
+      }
+      localStorage.setItem(key, JSON.stringify(stripSecretFields(next as unknown as Record<string, unknown>)));
+    } else {
+      localStorage.setItem(key, JSON.stringify(next));
+    }
     localStorage.setItem(revKey, JSON.stringify(revision));
     return true;
   } catch (e) {

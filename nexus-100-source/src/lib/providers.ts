@@ -9,6 +9,7 @@ import { KILO_BASE, DEFAULT_KILO_MODEL, normalizeKiloModel } from './kilo';
 import type { Settings, Source } from './types';
 import { pakaiKuotaAi, pesanKuotaHabis } from './plan';
 import { mergePrivacyFindings, redactPrivacy, type PrivacyFinding } from './privacy-guard';
+import { isStrictOffline, STRICT_OFFLINE_MESSAGE } from './offline-strict';
 
 export { KILO_BASE, DEFAULT_KILO_MODEL };
 
@@ -936,6 +937,7 @@ export async function quickText(
   timeoutMs = 90_000,
 ): Promise<string> {
   if (signal?.aborted) throw new Error('Permintaan AI dibatalkan.');
+  if (isStrictOffline()) throw new Error(STRICT_OFFLINE_MESSAGE);
   const settings = withDefaults(settingsIn);
   // Penjaga privasi untuk semua studio yang memakai quickText langsung dari peramban.
   const safePrompt = redactPrivacy(prompt).text;

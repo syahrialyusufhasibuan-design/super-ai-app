@@ -75,6 +75,7 @@ import { routePrompt } from '@/lib/router';
 import { clearShareHash, consumeShare, TAB_FOR_SHARE, type ShareImport } from '@/lib/share';
 import { onGagalMenyimpan, peringatanGagalMenyimpan, uid } from '@/lib/store';
 import { flushOfflineQueue } from '@/lib/offline-queue';
+import { isStrictOffline } from '@/lib/offline-strict';
 import { streamChat } from '@/lib/client';
 import { hapusHasilLamaSimpanan, hitungHasilStudio } from '@/lib/studio-save';
 import { loadSideChatOpenPref, saveSideChatOpenPref } from '@/lib/side-chat';
@@ -114,6 +115,7 @@ export default function Home() {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const flush = async () => {
+      if (isStrictOffline()) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       const summary = await flushOfflineQueue(async (item) => {
         let text = '';

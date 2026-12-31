@@ -1,8 +1,19 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { Brain, Check, Crown, Database, Download, Eye, EyeOff, Loader2, MessageCircle, PlugZap, Plus, RefreshCw, Rocket, Save, Settings2, Trash2, Upload, UserRound, Zap } from 'lucide-react';
+import { Brain, Check, Crown, Database, Download, Eye, EyeOff, Loader2, Lock, MessageCircle, PlugZap, Plus, RefreshCw, Rocket, Save, Settings2, Trash2, Upload, UserRound, WifiOff, Zap } from 'lucide-react';
 import { fetchStatus, testAnthropic, type StatusResult } from '@/lib/client';
 import { DEFAULT_SETTINGS, download } from '@/lib/store';
+import {
+  collectSecrets,
+  createVault,
+  lockVault,
+  MIN_PASSPHRASE,
+  removeVault,
+  unlockVault,
+  vaultStatus,
+  type VaultStatus,
+} from '@/lib/secret-vault';
+import { OFFLINE_MODE_EVENT } from '@/lib/offline-strict';
 import { createProfile, exportProfileData, importProfileData, loadProfiles, ownsWorkspaceKey, type WorkspaceProfile } from '@/lib/profiles';
 import { exportFullBackup, parseFullBackup, importFullBackup, fullBackupFileName } from '@/lib/backup';
 import { LS_BUDGET, formatBytes, measureStorage, type StorageMeter } from '@/lib/storage-meter';
@@ -89,6 +100,11 @@ export default function SettingsPanel({ settings, onUpdate, profileId, onProfile
   const [licenseInput, setLicenseInput] = useState('');
   const [licenseBusy, setLicenseBusy] = useState(false);
   const [licenseMsg, setLicenseMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [vault, setVault] = useState<VaultStatus>('none');
+  const [vaultPass, setVaultPass] = useState('');
+  const [vaultConfirm, setVaultConfirm] = useState('');
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [vaultMsg, setVaultMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const remeasure = async () => {
     setStorageBusy(true);
@@ -100,15 +116,76 @@ export default function SettingsPanel({ settings, onUpdate, profileId, onProfile
     setBusy(true);
     try {
       setStatus(await fetchStatus(settings, undefined, true));
+    } catch {
+      // Mode offline ketat atau server mati: katalog tetap kosong tanpa galat halaman.
+      setStatus(null);
     } finally {
       setBusy(false);
     }
+  };
+
+  const buatBrankas = async () => {
+    setVaultMsg(null);
+    if (vaultPass.length < MIN_PASSPHRASE) {
+      setVaultMsg({ kind: 'err', text: `Frasa sandi minimal ${MIN_PASSPHRASE} karakter.` });
+      return;
+    }
+    if (vaultPass !== vaultConfirm) {
+      setVaultMsg({ kind: 'err', text: 'Konfirmasi frasa sandi tidak sama.' });
+      return;
+    }
+    setVaultBusy(true);
+    try {
+      await createVault(vaultPass, collectSecrets(settings as unknown as Record<string, unknown>));
+      // Tulis ulang pengaturan tanpa kunci plaintext; simpan kunci di brankas saja.
+      onUpdate({});
+      setVault(vaultStatus());
+      setVaultPass('');
+      setVaultConfirm('');
+      setVaultMsg({ kind: 'ok', text: 'Brankas dibuat. Kunci API sekarang terenkripsi di perangkat ini.' });
+    } catch (e) {
+      setVaultMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Gagal membuat brankas.' });
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
+  const bukaBrankas = async () => {
+    setVaultMsg(null);
+    setVaultBusy(true);
+    try {
+      await unlockVault(vaultPass);
+      onUpdate({});
+      setVault(vaultStatus());
+      setVaultPass('');
+      setVaultMsg({ kind: 'ok', text: 'Brankas terbuka. Kunci API tersedia untuk sesi tab ini.' });
+    } catch (e) {
+      setVaultMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Gagal membuka brankas.' });
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
+  const kunciBrankas = () => {
+    lockVault();
+    onUpdate({});
+    setVault(vaultStatus());
+    setVaultMsg({ kind: 'ok', text: 'Brankas dikunci. Kunci API dihapus dari memori tab ini.' });
+  };
+
+  const hapusBrankas = () => {
+    if (!window.confirm('Hapus brankas terenkripsi beserta semua kunci API yang tersimpan di dalamnya?')) return;
+    removeVault();
+    onUpdate({});
+    setVault(vaultStatus());
+    setVaultMsg({ kind: 'ok', text: 'Brankas dan kunci API di dalamnya dihapus dari perangkat ini.' });
   };
 
   useEffect(() => {
     refresh();
     remeasure();
     setProfiles(loadProfiles());
+    setVault(vaultStatus());
     const mem = loadAgentMemory();
     setMemory(mem);
     setMemIndex(mem.index);
@@ -116,6 +193,7 @@ export default function SettingsPanel({ settings, onUpdate, profileId, onProfile
   }, []);
 
   useEffect(() => {
+    setVault(vaultStatus());
     if (profileId) setProfiles(loadProfiles());
     const mem = loadAgentMemory();
     setMemory(mem);
@@ -202,26 +280,30 @@ export default function SettingsPanel({ settings, onUpdate, profileId, onProfile
   }, [status]);
   const proPaymentUrl = /^https:\/\//i.test(settings.proPaymentUrl.trim()) ? settings.proPaymentUrl.trim() : '';
 
-  const field = (key: keyof Settings, label: string, placeholder = '', secret = false) => (
-    <label className="block text-xs text-zinc-400">
-      <span className="flex items-center gap-1">
-        {label}
-        {secret && (
-          <button type="button" onClick={() => setShowKeys((v) => !v)} className="text-zinc-500 hover:text-zinc-300">
-            {showKeys ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-          </button>
-        )}
-      </span>
-      <input
-        type={secret && !showKeys ? 'password' : 'text'}
-        value={String(settings[key] ?? '')}
-        onChange={(e) => patch({ [key]: e.target.value } as Partial<Settings>)}
-        placeholder={placeholder}
-        className="input mt-1 font-mono text-xs"
-        spellCheck={false}
-      />
-    </label>
-  );
+  const field = (key: keyof Settings, label: string, placeholder = '', secret = false) => {
+    const lockedByVault = secret && vault === 'locked';
+    return (
+      <label className="block text-xs text-zinc-400">
+        <span className="flex items-center gap-1">
+          {label}
+          {secret && (
+            <button type="button" onClick={() => setShowKeys((v) => !v)} className="text-zinc-500 hover:text-zinc-300">
+              {showKeys ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+            </button>
+          )}
+        </span>
+        <input
+          type={secret && !showKeys ? 'password' : 'text'}
+          value={String(settings[key] ?? '')}
+          onChange={(e) => patch({ [key]: e.target.value } as Partial<Settings>)}
+          placeholder={lockedByVault ? 'Terkunci di brankas — buka brankas dulu' : placeholder}
+          disabled={lockedByVault}
+          className="input mt-1 font-mono text-xs disabled:opacity-50"
+          spellCheck={false}
+        />
+      </label>
+    );
+  };
 
   return (
     <section className="h-full overflow-y-auto p-5">
@@ -265,6 +347,123 @@ export default function SettingsPanel({ settings, onUpdate, profileId, onProfile
         </div>
 
         <div className="space-y-4">
+          <div className="glass rounded-2xl p-4" data-testid="vault-card">
+            <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold text-white">
+              <Lock className="h-4 w-4 text-emerald-300" /> Brankas kunci API (terenkripsi)
+            </h3>
+            <p className="mb-3 text-[11px] leading-relaxed text-zinc-500">
+              Kunci API (OpenRouter, Gemini, Groq, Pixazo, Netlify, Claude, endpoint kustom) dienkripsi AES-GCM 256-bit dengan frasa sandi
+              lalu disimpan di perangkat ini. Frasa sandi tidak pernah disimpan. Setelah halaman dimuat ulang, brankas terkunci sampai Anda membukanya.
+            </p>
+            <div className="flex items-center gap-2 text-xs text-zinc-400">
+              <span>Status brankas:</span>
+              <span
+                data-testid="vault-status"
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                  vault === 'unlocked' ? 'bg-emerald-500/15 text-emerald-300' : vault === 'locked' ? 'bg-amber-500/15 text-amber-300' : 'bg-white/5 text-zinc-400'
+                }`}
+              >
+                {vault === 'none' ? 'Belum ada' : vault === 'locked' ? 'Terkunci' : 'Terbuka'}
+              </span>
+            </div>
+            {vault === 'none' ? (
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <input
+                  data-testid="vault-passphrase"
+                  type="password"
+                  value={vaultPass}
+                  onChange={(e) => setVaultPass(e.target.value)}
+                  placeholder={`Frasa sandi (min. ${MIN_PASSPHRASE} karakter)`}
+                  aria-label="Frasa sandi brankas"
+                  className="input !py-1.5 text-xs"
+                  spellCheck={false}
+                />
+                <input
+                  data-testid="vault-confirm"
+                  type="password"
+                  value={vaultConfirm}
+                  onChange={(e) => setVaultConfirm(e.target.value)}
+                  placeholder="Ulangi frasa sandi"
+                  aria-label="Ulangi frasa sandi brankas"
+                  className="input !py-1.5 text-xs"
+                  spellCheck={false}
+                />
+                <button
+                  data-testid="vault-create"
+                  onClick={() => void buatBrankas()}
+                  disabled={vaultBusy || !vaultPass || !vaultConfirm}
+                  className="btn btn-primary !py-1.5 text-xs disabled:opacity-40 sm:col-span-2"
+                >
+                  {vaultBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Lock className="h-3.5 w-3.5" />} Buat brankas
+                </button>
+              </div>
+            ) : vault === 'locked' ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <input
+                  data-testid="vault-passphrase"
+                  type="password"
+                  value={vaultPass}
+                  onChange={(e) => setVaultPass(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && vaultPass) void bukaBrankas();
+                  }}
+                  placeholder="Masukkan frasa sandi brankas"
+                  aria-label="Frasa sandi brankas"
+                  className="input min-w-48 flex-1 !py-1.5 text-xs"
+                  spellCheck={false}
+                />
+                <button
+                  data-testid="vault-unlock"
+                  onClick={() => void bukaBrankas()}
+                  disabled={vaultBusy || !vaultPass}
+                  className="btn btn-primary !py-1.5 text-xs disabled:opacity-40"
+                >
+                  {vaultBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Lock className="h-3.5 w-3.5" />} Buka brankas
+                </button>
+              </div>
+            ) : (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button data-testid="vault-lock" onClick={kunciBrankas} className="btn btn-ghost !py-1.5 text-xs">
+                  <Lock className="h-3.5 w-3.5" /> Kunci brankas
+                </button>
+                <button data-testid="vault-remove" onClick={hapusBrankas} className="btn !py-1.5 text-xs text-rose-300 hover:bg-rose-500/10">
+                  <Trash2 className="h-3.5 w-3.5" /> Hapus brankas
+                </button>
+              </div>
+            )}
+            {vaultMsg && (
+              <p data-testid="vault-message" className={`mt-2 text-[11px] leading-relaxed ${vaultMsg.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300'}`}>
+                {vaultMsg.text}
+              </p>
+            )}
+          </div>
+
+          <div className="glass rounded-2xl p-4" data-testid="offline-card">
+            <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold text-white">
+              <WifiOff className="h-4 w-4 text-amber-300" /> Mode offline ketat
+            </h3>
+            <p className="mb-3 text-[11px] leading-relaxed text-zinc-500">
+              Saat aktif, semua panggilan jaringan ke server dan penyedia AI diblokir sebelum dikirim. Antrean offline tidak dijalankan dan chat
+              menolak kiriman dengan pesan jelas. Cocok saat ingin bekerja tanpa koneksi apa pun.
+            </p>
+            <label className="flex items-center gap-2 text-xs text-zinc-300">
+              <input
+                type="checkbox"
+                data-testid="offline-mode-toggle"
+                checked={settings.offlineMode}
+                onChange={(e) => {
+                  patch({ offlineMode: e.target.checked });
+                  window.dispatchEvent(new Event(OFFLINE_MODE_EVENT));
+                }}
+                className="accent-amber-400"
+              />
+              Blokir semua panggilan jaringan
+            </label>
+            <p data-testid="offline-mode-status" className={`mt-2 text-[11px] font-medium ${settings.offlineMode ? 'text-amber-300' : 'text-zinc-500'}`}>
+              Mode offline ketat: {settings.offlineMode ? 'AKTIF' : 'nonaktif'}
+            </p>
+          </div>
+
           <div className="glass rounded-2xl p-4">
             <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold text-white">
               <UserRound className="h-4 w-4 text-indigo-300" /> Profil workspace
