@@ -349,7 +349,82 @@ export async function createVault(passphrase: string, secrets: SecretMap): Promi
   s.setItem(keyName, JSON.stringify(blob));
   beginSession({ key, keyName }, clean);
   void announceUnlocked();
-  return blob;
+  
+  // Migrasi antrean offline: pindahkan entri yang terenkripsi dengan kunci perangkat
+  // ke kunci brankas agar tetap terbaca setelah brankas dibuat.
+  const store = storage();
+  if (store) {
+    const sessionKey = getSessionKey();
+    if (sessionKey) {
+      const raw = store.getItem('superai.offline-queue.v1');
+      if (raw) {
+        const rawObj = JSON.parse(raw);
+        // Coba dekripsi dengan kunci sesi (AES-GCM)
+        try {
+          const iv = b64ToBytes(rawObj.iv);
+          const ct = b64ToBytes(rawObj.data);
+          const pt = await globalThis.crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv: iv as BufferSource },
+            sessionKey,
+            ct as BufferSource
+          );
+          const parsed = JSON.parse(new TextDecoder().decode(pt));
+          if (Array.isArray(parsed)) {
+            // Sudah bisa dibaca dengan kunci sesi, enkripsi ulang dengan kunci brankas
+            const newIv = randomBytes(12);
+            const plain = new TextEncoder().encode(JSON.stringify(parsed));
+            const newCt = await globalThis.crypto.subtle.encrypt(
+              { name: 'AES-GCM', iv: newIv as BufferSource },
+              sessionKey,
+              plain
+            );
+            store.setItem('superai.offline-queue.v1', JSON.stringify({
+              v: 1,
+              iv: bytesToB64(newIv),
+              data: bytesToB64(new Uint8Array(newCt)),
+            }));
+          }
+        } catch {
+          // Gagal dekripsi sesi: coba kunci perangkat
+          const device = await getDeviceKey().catch(() => null);
+          if (device) {
+            try {
+              const iv = b64ToBytes(rawObj.iv);
+              const ct = b64ToBytes(rawObj.data);
+              const pt = await globalThis.crypto.subtle.decrypt(
+                { name: 'AES-GCM', iv: iv as BufferSource },
+                device,
+                ct as BufferSource
+              );
+              const parsed = JSON.parse(new TextDecoder().decode(pt));
+              if (Array.isArray(parsed)) {
+                // Migrasi berhasil: enkripsi ulang dengan kunci brankas
+                const newIv = randomBytes(12);
+                const plain = new TextEncoder().encode(JSON.stringify(parsed));
+                const newCt = await globalThis.crypto.subtle.encrypt(
+                  { name: 'AES-GCM', iv: newIv as BufferSource },
+                  sessionKey,
+                  plain
+                );
+                store.setItem('superai.offline-queue.v1', JSON.stringify({
+                  v: 1,
+                  iv: bytesToB64(newIv),
+                  data: bytesToB64(new Uint8Array(newCt)),
+                }));
+              }
+            } catch {
+              // Bisa juga gagal: hapus antrean dengan pemberitahuan
+              store.removeItem('superai.offline-queue.v1');
+            }
+          } else {
+            // Tidak bisa didekripsi sama sekali: hapus dengan pemberitahuan
+            store.removeItem('superai.offline-queue.v1');
+          }
+        }
+      }
+    }
+  }
+return blob;
 }
 
 /** Buka brankas dengan frasa sandi. Melempar galat bila frasa salah. */

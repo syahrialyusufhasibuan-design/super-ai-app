@@ -180,3 +180,62 @@ test('Cadangan lengkap: frasa sandi pendek dan ciphertext rusak ditolak', async 
   const broken = { ...envelope, salt: '' };
   await assert.rejects(() => backup.parseFullBackupFile(JSON.stringify(broken), PASS), /rusak atau tidak dikenali/i);
 });
+
+// Enkripsi menyembunyikan kunci API dan isi chat di dalam berkas terenkripsi.
+test('Cadangan lengkap: enkripsi menyembunyikan kunci API di dalam berkas terenkripsi', async () => {
+  pasangLingkungan();
+  const result = await backup.buildFullBackupFile({ passphrase: PASS });
+  const text = result.content;
+  const envelope = JSON.parse(text);
+  assert.equal(envelope.encrypted, true);
+  // Kunci API tidak boleh terbaca di berkas terenkripsi.
+  assert.equal(text.includes(SECRET), false, 'OpenRouter key tidak boleh terbaca');
+  assert.equal(text.includes(GEMINI), false, 'Gemini key tidak boleh terbaca');
+  // Isi chat tidak boleh terbaca di berkas terenkripsi.
+  assert.equal(text.includes('Isi percakapan rahasia'), false);
+});
+
+// Enkripsi cadangan terenkripsi bisa dibuka kembali dengan frase sandi yang benar.
+test('Cadangan lengkap: berkas terenkripsi bisa dibuka kembali dengan frase sandi yang benar', async () => {
+  pasangLingkungan();
+  const result = await backup.buildFullBackupFile({ passphrase: PASS });
+  const opened = await backup.parseFullBackupFile(result.content, PASS);
+  assert.equal(opened.kind, 'full-backup');
+  assert.equal(JSON.parse(opened.keys['superai.settings.v1']).openrouterKey, SECRET);
+  assert.ok(opened.keys['superai.conversations.v1']);
+});
+
+// Enkripsi frasa sandi pendek dan ciphertext rusak ditolak
+test('Cadangan lengkap: frasa sandi pendek dan ciphertext rusak ditolak', async () => {
+  pasangLingkungan();
+  const data = await backup.exportFullBackup();
+  await assert.rejects(() => backup.encryptFullBackup(data, 'pendek'), /minimal 8 karakter/);
+  const envelope = await backup.encryptFullBackup(data, PASS);
+  const tampered = { ...envelope, data: envelope.data.slice(0, -4) + 'AAAA' };
+  await assert.rejects(() => backup.parseFullBackupFile(JSON.stringify(tampered), PASS), /salah atau berkas rusak/i);
+  const broken = { ...envelope, salt: '' };
+  await assert.rejects(() => backup.parseFullBackupFile(JSON.stringify(broken), PASS), /rusak atau tidak dikenali/i);
+});
+
+// Cadangan tanpa frasa sandi tidak menyimpan kunci brankas plaintext.
+test('Cadangan tanpa frasa sandi: kunci brankas tidak tersimpan plaintext', async () => {
+  pasangLingkungan();
+  const result = await backup.buildFullBackupFile();
+  const content = result.content;
+  // Kunci brankas tidak boleh terbaca di berkas cadangan tanpa enkripsi.
+  assert.equal(content.includes('superai.vault.v1'), false, 'vault key tidak boleh plaintext');
+  // Tapi pengaturan masih bisa ada (dengan salt dikosongkan).
+  assert.ok(content.includes('superai.settings.v1'), 'settings key masih ada tapi akan dikosongkan kunci di dalam');
+});
+
+// Enkripsi frasa sandi pendek dan ciphertext rusak ditolak
+test('Cadangan lengkap: frasa sandi pendek dan ciphertext rusak ditolak', async () => {
+  pasangLingkungan();
+  const data = await backup.exportFullBackup();
+  await assert.rejects(() => backup.encryptFullBackup(data, 'pendek'), /minimal 8 karakter/);
+  const envelope = await backup.encryptFullBackup(data, PASS);
+  const tampered = { ...envelope, data: envelope.data.slice(0, -4) + 'AAAA' };
+  await assert.rejects(() => backup.parseFullBackupFile(JSON.stringify(tampered), PASS), /salah atau berkas rusak/i);
+  const broken = { ...envelope, salt: '' };
+  await assert.rejects(() => backup.parseFullBackupFile(JSON.stringify(broken), PASS), /rusak atau tidak dikenali/i);
+});

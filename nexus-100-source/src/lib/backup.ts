@@ -192,7 +192,9 @@ function settingsWithoutSecrets(raw: string): string | null {
 export async function exportFullBackup(options: FullBackupOptions = {}): Promise<FullBackup> {
   if (typeof window === 'undefined') throw new Error('Ekspor hanya bisa dijalankan di browser.');
   const includeHistory = options.includeHistory !== false;
-  const includeKeys = options.includeKeys !== false;
+  // Jika tidak ada frasa sandi, kunci rahasia tidak boleh disimpan plaintext di berkas cadangan.
+  const needPassphrase = options.passphrase && options.passphrase.length >= BACKUP_MIN_PASSPHRASE;
+  const includeKeys = needPassphrase || options.includeKeys !== false;
   const profiles = loadProfiles();
   const activeRaw = localStorage.getItem(ACTIVE_KEY) || profiles[0]?.id || 'utama';
   const activeProfileId = profiles.some((p) => p.id === activeRaw) ? activeRaw : profiles[0]?.id || 'utama';
@@ -201,10 +203,12 @@ export async function exportFullBackup(options: FullBackupOptions = {}): Promise
   for (const key of allBackupStorageKeys()) {
     const base = baseStorageKey(key);
     if (!includeHistory && base.startsWith(CONVERSATIONS_PREFIX)) continue;
+    // Jika tidak ada frasa sandi, brankas diabaikan (tidak disimpan plaintext).
+    if (!needPassphrase && base === VAULT_KEY) continue;
     if (!includeKeys && base === VAULT_KEY) continue;
     const value = localStorage.getItem(key);
     if (value == null) continue;
-    if (!includeKeys && base === SETTINGS_KEY) {
+    if (!needPassphrase && base === SETTINGS_KEY) {
       const clean = settingsWithoutSecrets(value);
       if (clean != null) keys[key] = clean;
       continue;

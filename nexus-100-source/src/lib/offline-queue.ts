@@ -155,17 +155,10 @@ export async function loadOfflineQueue(): Promise<QueuedChat[]> {
           }
         }
       }
-    } else {
-      // Brankas terkunci di tab ini: data terenkripsi dibiarkan (tidak bisa dibaca) sampai
-      // brankas dibuka lagi; hanya data lama plaintext yang masih dibaca lalu dienkripsi ulang.
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        store.removeItem(OFFLINE_QUEUE_KEY);
-        return [];
-      }
-      if (!Array.isArray(parsed)) return [];
     }
+    // Brankas terkunci di tab ini: data terenkripsi dibiarkan (tidak bisa dibaca) sampai
+    // brankas dibuka lagi. Jangan coba parse sebagai plaintext - data tidak boleh dibaca.
+    if (!parsed) return [];
     if (!Array.isArray(parsed)) return [];
     const items = validItems(parsed);
     if (legacyPlaintext) await saveOfflineQueue(items);

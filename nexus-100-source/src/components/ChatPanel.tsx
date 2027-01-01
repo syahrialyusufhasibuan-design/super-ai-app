@@ -43,6 +43,7 @@ import { activeEmployeePrompt, loadEmployeeState, roleById } from '@/lib/employe
 import { activeProfileId } from '@/lib/profiles';
 import type { Tab } from './Sidebar';
 import { enqueueChat, queuedForConversation, subscribeOfflineQueue } from '@/lib/offline-queue';
+import { vaultStatus } from '@/lib/secret-vault';
 import { isStrictOffline, STRICT_OFFLINE_MESSAGE } from '@/lib/offline-strict';
 import type { ChatRequest, Conversation, ModeId, PanelShot, Settings, Source, UIMessage } from '@/lib/types';
 
@@ -188,6 +189,10 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
 
   /** Simpan permintaan ke antrean offline agar dikirim otomatis saat koneksi kembali. */
   const queueOffline = useCallback(async (history: UIMessage[]): Promise<boolean> => {
+    if (vaultStatus() === 'locked') {
+      setError('Permintaan tidak bisa diantrekan: antrean tidak tersimpan karena brankas terkunci.');
+      return false;
+    }
     const ok = await enqueueChat({ id: uid(), conversationId: conv.id, body: requestBody(history), createdAt: Date.now() });
     if (!ok) setError('Permintaan tidak bisa diantrekan: penyimpanan peramban penuh atau diblokir.');
     return ok;
