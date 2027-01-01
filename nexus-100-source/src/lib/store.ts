@@ -147,8 +147,20 @@ export function markConversationsRemoved(ids: string[]): void {
 export function loadConversations(): Conversation[] {
   if (typeof window === 'undefined') return [];
   try {
-    const list = readJson<Conversation[]>(workspaceKey(K_CONVOS), []);
+    const raw = localStorage.getItem(workspaceKey(K_CONVOS));
+    if (!raw) return [];
     const deleted = deletedConversations();
+
+    // Coba plaintext JSON dulu
+    let list: Conversation[] | null = null;
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      // Bukan JSON plaintext — data mungkin terenkripsi (ivB64:dataB64)
+      // Dekripsi async tidak bisa dilakukan di sini (sync function);
+      // kembalikan kosong, data akan dimuat ulang saat vault terbuka
+    }
+
     return Array.isArray(list)
       ? list.filter((c) => c && Array.isArray(c.messages) && !deleted[c.id])
       : [];
@@ -181,6 +193,7 @@ export async function saveConversations(list: Conversation[]): Promise<boolean> 
       try {
         const { iv, data } = await encryptDataWithSessionKey(json);
         localStorage.setItem(workspaceKey(K_CONVOS), iv + ':' + data);
+        return true;
       } catch {
         // Jika gagal enkripsi, simpan plaintext sebagai fallback
       }
