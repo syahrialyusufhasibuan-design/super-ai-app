@@ -41,9 +41,10 @@ export async function vaultRead<T>(key: string): Promise<T | null> {
     try {
       return JSON.parse(raw) as T;
     } catch {
-      // Bukan JSON plaintext, lanjut cek format terenkripsi (ivB64:dataB64).
+      // Bukan JSON plaintext, lanjut cek format terenkripsi.
     }
 
+    // Format terenkripsi (ivB64:dataB64) — hanya baca jika vault terbuka
     const colonIdx = raw.indexOf(':');
     if (colonIdx > 0) {
       const vault = vaultStatus();
@@ -57,7 +58,11 @@ export async function vaultRead<T>(key: string): Promise<T | null> {
           return null;
         }
       }
+      // Jika vault terkunci, tetap return null untuk data terenkripsi
+      return null;
     }
+
+    // Bukan plaintext dan bukan format terenkripsi
     return null;
   } catch {
     return null;
