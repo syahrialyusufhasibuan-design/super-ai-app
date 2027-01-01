@@ -13,6 +13,7 @@
     "sync:nexus": "node scripts/sinkron-nexus.mjs",
     "check:nexus": "node scripts/sinkron-nexus.mjs --check",
     "hooks:install": "git config core.hooksPath .githooks",
+    "postinstall": "node scripts/pasang-hook-git.mjs",
     "check:parsers": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-parsers.mjs",
     "siapkan:tiens": "node scripts/siapkan-tiens.mjs",
     "lisensi": "node --env-file-if-exists=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/buat-lisensi.mjs",
