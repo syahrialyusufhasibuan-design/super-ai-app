@@ -288,6 +288,12 @@ export function saveStudioResult(studio: string, data: string): void {
   // Simpan versi lama ke riwayat setiap kali isi hasil berubah (bukan sekadar disimpan ulang).
   if (existing && existing.data !== data) simpanVersiSebelumnya(studio, existing.data, existing.at);
   beritahuHasil(studio);
+  // Bagikan hasil ke bus antar studio agar studio lain bisa membacanya saat runtime.
+  if (typeof window !== 'undefined') {
+    void import('./studio-data-bus')
+      .then(({ busSendResult }) => busSendResult(studio, data))
+      .catch(() => {});
+  }
 }
 
 export function clearStudioResult(studio: string): void {

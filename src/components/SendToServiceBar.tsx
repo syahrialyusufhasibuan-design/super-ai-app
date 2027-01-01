@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type Dispatch,
 import { Download, Loader2, Send, Settings } from 'lucide-react';
 import { connectedConnections, loadConnections, type ConnectionId } from '@/lib/connections';
 import { download } from '@/lib/store';
+import { busSendResult } from '@/lib/studio-data-bus';
 
 export interface SendToServiceProps {
   studio: string;
@@ -200,6 +201,12 @@ export function useStudioSendResult({ studio, title = '', brief = '', fileName =
     setReport(next);
     return () => setReport((prev) => (prev === next ? null : prev));
   }, [setReport, studio, title, brief, fileName, mime, content]);
+
+  // Bagikan hasil aktif studio ke bus antar studio saat runtime.
+  useEffect(() => {
+    if (!content || !content.trim()) return;
+    void busSendResult(studio, content).catch(() => {});
+  }, [studio, content]);
 }
 
 /** Bar kirim-ke-layanan global; tampil hanya untuk studio yang mendaftarkan hasilnya. */

@@ -102,12 +102,25 @@ export async function busGetHistory(): Promise<BusMessage[]> {
   return readMessageList();
 }
 
-/** Kirim hasil dari studio ke bus (append ke daftar) */
+/** Kirim hasil dari studio ke bus (append ke daftar). Hasil identik berturut-turut dilewati. */
 export async function busSendResult(studio: string, data: any): Promise<boolean> {
   try {
+    const dataStr = JSON.stringify(data);
+    // Lewati bila hasil terakhir dari studio ini sama persis (mis. dipanggil dari dua jalur simpan).
+    const messages = await readMessageList();
+    const last = [...messages].reverse().find((m) => m.from === studio && m.type === 'result');
+    if (last) {
+      try {
+        const prev = JSON.parse(last.data) as StudioResult;
+        if (prev?.studio === studio && prev?.data === dataStr) return true;
+      } catch {
+        // Pesan lama rusak — lanjut kirim.
+      }
+    }
+
     const result: StudioResult = {
       studio,
-      data: JSON.stringify(data),
+      data: dataStr,
       at: Date.now()
     };
 

@@ -36,6 +36,7 @@ registerHooks({
 
 const vault = await import('../src/lib/secret-vault.ts');
 const bus = await import('../src/lib/studio-data-bus.ts');
+const studioSave = await import('../src/lib/studio-save.ts');
 
 const PASS = 'frasa-sandi-uji-panjang';
 
@@ -112,6 +113,25 @@ test('Bus: kirim hasil studio dan baca latest', withBrowser(async (ls) => {
   const latest = await bus.busGetLatest('studio-a');
   assert.notStrictEqual(latest, null);
   assert.strictEqual(latest?.studio, 'studio-a');
+}));
+
+test('Bus: saveStudioResult otomatis mengirim hasil ke bus', withBrowser(async () => {
+  studioSave.saveStudioResult('dakwah', 'Naskah uji bus');
+  let latest = null;
+  for (let i = 0; i < 30; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    latest = await bus.busGetLatest('dakwah');
+    if (latest) break;
+  }
+  assert.ok(latest, 'saveStudioResult harus mengirim hasil ke bus');
+  assert.strictEqual(latest.studio, 'dakwah');
+  assert.match(String(latest.data), /Naskah uji bus/);
+
+  // Simpan isi yang sama tidak menambah pesan ganda.
+  studioSave.saveStudioResult('dakwah', 'Naskah uji bus');
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  const history = await bus.busGetHistory();
+  assert.strictEqual(history.filter((m) => m.from === 'dakwah').length, 1);
 }));
 
 test('Bus: history kosong saat tidak ada data', withBrowser(async (ls) => {
