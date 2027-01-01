@@ -36,6 +36,7 @@ registerHooks({
 
 const vault = await import('../src/lib/secret-vault.ts');
 const vaultIntegration = await import('../src/lib/vault-integration.ts');
+const store = await import('../src/lib/store.ts');
 
 const PASS = 'frasa-sandi-uji-panjang';
 
@@ -111,6 +112,25 @@ test('Vault integration: simpan data terenkripsi saat vault terbuka', withBrowse
   const raw = ls.getItem('superai.vault-data.test-key');
   assert.ok(raw, 'harus ada data di localStorage');
   assert.ok(raw.includes(':'), 'harus memiliki format terenkripsi');
+}));
+
+test('Vault integration: pengaturan disimpan terenkripsi dan bisa dibaca kembali', withBrowser(async (ls) => {
+  await vault.createVault(PASS, { openrouterKey: 'sk-test' });
+  const before = store.loadSettingsBundle().settings;
+  assert.equal(store.saveSettings({ ...before, provider: 'openrouter' }, ['provider']), true);
+  let raw = null;
+  for (let i = 0; i < 30; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    raw = ls.getItem('superai.vault-data.superai.settings.v1');
+    if (raw) break;
+  }
+  assert.ok(raw, 'salinan pengaturan terenkripsi harus ada');
+  assert.ok(raw.includes(':'), 'salinan pengaturan harus terenkripsi');
+  assert.equal(raw.includes('sk-test'), false, 'isi pengaturan tidak boleh tersimpan plaintext');
+  const bundle = await store.loadSettingsBundleFromVault();
+  assert.ok(bundle, 'pengaturan terenkripsi harus bisa dibaca saat brankas terbuka');
+  assert.equal(bundle.settings.provider, 'openrouter');
+  assert.equal(bundle.settings.openrouterKey, 'sk-test');
 }));
 
 test('Vault integration: baca data terdekripsi saat vault terbuka', withBrowser(async (ls) => {

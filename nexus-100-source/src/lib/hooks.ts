@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_SETTINGS, loadConversations, loadSettingsBundle, markConversationsRemoved, newConversation, saveConversations, saveSettings } from './store';
+import { DEFAULT_SETTINGS, loadConversations, loadSettingsBundle, loadSettingsBundleFromVault, markConversationsRemoved, newConversation, saveConversations, saveSettings } from './store';
 import { activeProfileId, setActiveProfile, workspaceKey, type WorkspaceProfile } from './profiles';
 import { onVaultChange } from './secret-vault';
 import { fetchStatus, type StatusResult } from './client';
@@ -38,8 +38,13 @@ export function useSettings(profileId?: string) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    let aktif = true;
     setSettings(loadSettingsBundle().settings);
     setReady(true);
+    // Lengkapi dengan salinan terenkripsi vault-integration bila brankas terbuka.
+    void loadSettingsBundleFromVault().then((bundle) => {
+      if (aktif && bundle) setSettings(bundle.settings);
+    });
     const key = workspaceKey('superai.settings.v1');
     const revKey = workspaceKey('superai.settings.revision.v1');
     const sync = (e: StorageEvent) => {
@@ -47,8 +52,14 @@ export function useSettings(profileId?: string) {
     };
     window.addEventListener('storage', sync);
     // Brankas bisa terbuka/terkunci dari tab lain: muat ulang pengaturan agar kunci rahasia ikut berubah.
-    const offVault = onVaultChange(() => setSettings(loadSettingsBundle().settings));
+    const offVault = onVaultChange(() => {
+      setSettings(loadSettingsBundle().settings);
+      void loadSettingsBundleFromVault().then((bundle) => {
+        if (aktif && bundle) setSettings(bundle.settings);
+      });
+    });
     return () => {
+      aktif = false;
       window.removeEventListener('storage', sync);
       offVault();
     };

@@ -1,6 +1,11 @@
 import type { ChatRequest, Source } from './types';
 import { getSessionKey, onVaultChange, onVaultLock, vaultStatus } from './secret-vault';
-import { getDeviceKey } from './device-key';
+import {
+  encryptVaultData,
+  decryptVaultDataWithSession,
+  decryptVaultDataWithDeviceKey,
+  encryptVaultDataWithSession,
+} from './vault-integration';
 
 /**
  * Antrean permintaan chat saat offline.
@@ -63,47 +68,15 @@ function notify(detail?: OfflineQueueNotice): void {
   }
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin);
-}
-
-function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-async function encryptList(list: QueuedChat[], key: CryptoKey): Promise<string> {
-  const iv = crypto.getRandomValues(new Uint8Array(12)) as Uint8Array<ArrayBuffer>;
-  const plaintext = new TextEncoder().encode(JSON.stringify(list));
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
-  return JSON.stringify({ v: 1, iv: bytesToBase64(iv), data: bytesToBase64(new Uint8Array(ct)) });
-}
-
-async function decryptList(raw: string, key: CryptoKey): Promise<QueuedChat[] | null> {
+/** Dekripsi daftar antrean menjadi array; null bila gagal atau bukan array. */
+async function parseDecryptedList(plain: string | null): Promise<QueuedChat[] | null> {
+  if (!plain) return null;
   try {
-    const obj = JSON.parse(raw);
-    if (!obj || typeof obj !== 'object' || !obj.iv || !obj.data) return null;
-    const iv = base64ToBytes(obj.iv) as Uint8Array<ArrayBuffer>;
-    const ct = base64ToBytes(obj.data) as Uint8Array<ArrayBuffer>;
-    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
-    const parsed = JSON.parse(new TextDecoder().decode(pt));
-    if (!Array.isArray(parsed)) return null;
-    return parsed as QueuedChat[];
+    const parsed = JSON.parse(plain);
+    return Array.isArray(parsed) ? (parsed as QueuedChat[]) : null;
   } catch {
     return null;
   }
-}
-
-/** Kunci enkripsi aktif, atau null bila brankas ada tetapi sedang terkunci. */
-async function queueKey(): Promise<CryptoKey | null> {
-  const session = getSessionKey();
-  if (session) return session;
-  if (vaultStatus() !== 'none') return null;
-  return getDeviceKey();
 }
 
 function validItems(parsed: unknown[]): QueuedChat[] {
@@ -127,13 +100,28 @@ export async function loadOfflineQueue(): Promise<QueuedChat[]> {
   try {
     const raw = store.getItem(OFFLINE_QUEUE_KEY);
     if (!raw) return [];
-    const key = await queueKey();
     let parsed: unknown = null;
     let legacyPlaintext = false;
-    if (key) {
-      const dec = await decryptList(raw, key);
-      if (dec) parsed = dec;
-      else {
+    // Brankas terkunci di tab ini: data terenkripsi dibiarkan (tidak bisa dibaca) sampai
+    // brankas dibuka lagi. Jangan coba parse sebagai plaintext - data tidak boleh dibaca.
+    if (vaultStatus() !== 'locked') {
+      if (getSessionKey()) {
+        // Brankas terbuka: coba kunci sesi, lalu kunci perangkat untuk antrean lama.
+        const fromSession = await parseDecryptedList(await decryptVaultDataWithSession(raw));
+        if (fromSession) parsed = fromSession;
+        else {
+          const fromDevice = await parseDecryptedList(await decryptVaultDataWithDeviceKey(raw));
+          if (fromDevice) {
+            parsed = fromDevice;
+            legacyPlaintext = true;
+          }
+        }
+      } else {
+        // Brankas belum ada: antrean memakai kunci perangkat.
+        const fromDevice = await parseDecryptedList(await decryptVaultDataWithDeviceKey(raw));
+        if (fromDevice) parsed = fromDevice;
+      }
+      if (!parsed) {
         // Data lama dari versi yang masih menulis plaintext: baca sekali, lalu simpan ulang terenkripsi.
         try {
           const legacy = JSON.parse(raw);
@@ -142,24 +130,11 @@ export async function loadOfflineQueue(): Promise<QueuedChat[]> {
             legacyPlaintext = true;
           }
         } catch {
-          /* bukan plaintext lama; coba kunci perangkat di bawah */
-        }
-        // Brankas terbuka tetapi antrean masih terkunci kunci perangkat (dibuat sebelum brankas ada):
-        // dekripsi dengan kunci perangkat lalu enkripsi ulang dengan kunci brankas.
-        if (!parsed && getSessionKey()) {
-          const device = await getDeviceKey().catch(() => null);
-          const fromDevice = device ? await decryptList(raw, device) : null;
-          if (fromDevice) {
-            parsed = fromDevice;
-            legacyPlaintext = true;
-          }
+          /* bukan plaintext lama */
         }
       }
     }
-    // Brankas terkunci di tab ini: data terenkripsi dibiarkan (tidak bisa dibaca) sampai
-    // brankas dibuka lagi. Jangan coba parse sebagai plaintext - data tidak boleh dibaca.
-    if (!parsed) return [];
-    if (!Array.isArray(parsed)) return [];
+    if (!parsed || !Array.isArray(parsed)) return [];
     const items = validItems(parsed);
     if (legacyPlaintext) await saveOfflineQueue(items);
     return items;
@@ -174,10 +149,10 @@ async function saveOfflineQueue(list: QueuedChat[]): Promise<boolean> {
   try {
     if (!list.length) store.removeItem(OFFLINE_QUEUE_KEY);
     else {
-      const key = await queueKey();
       // Jangan pernah menulis plaintext: tanpa kunci yang tersedia, antrean tidak disimpan.
-      if (!key) return false;
-      store.setItem(OFFLINE_QUEUE_KEY, await encryptList(list, key));
+      const encrypted = await encryptVaultData(JSON.stringify(list));
+      if (!encrypted) return false;
+      store.setItem(OFFLINE_QUEUE_KEY, encrypted);
     }
     return true;
   } catch {
@@ -219,7 +194,7 @@ export async function migrateOfflineQueueToVault(): Promise<OfflineQueueNotice> 
     const raw = store.getItem(OFFLINE_QUEUE_KEY);
     if (!raw) return {};
     // Sudah terbaca dengan kunci brankas: tidak perlu dipindahkan.
-    if (await decryptList(raw, sessionKey)) return {};
+    if (await decryptVaultDataWithSession(raw)) return {};
     let items: QueuedChat[] = [];
     let recoverable = false;
     try {
@@ -232,8 +207,7 @@ export async function migrateOfflineQueueToVault(): Promise<OfflineQueueNotice> 
       /* terenkripsi, bukan plaintext */
     }
     if (!recoverable) {
-      const device = await getDeviceKey().catch(() => null);
-      const fromDevice = device ? await decryptList(raw, device) : null;
+      const fromDevice = await parseDecryptedList(await decryptVaultDataWithDeviceKey(raw));
       if (fromDevice) {
         items = validItems(fromDevice);
         recoverable = true;
@@ -244,8 +218,11 @@ export async function migrateOfflineQueueToVault(): Promise<OfflineQueueNotice> 
       notify({ cleared: true });
       return { cleared: true };
     }
-    if (items.length) store.setItem(OFFLINE_QUEUE_KEY, await encryptList(items, sessionKey));
-    else store.removeItem(OFFLINE_QUEUE_KEY);
+    if (items.length) {
+      const encrypted = await encryptVaultDataWithSession(JSON.stringify(items));
+      if (encrypted) store.setItem(OFFLINE_QUEUE_KEY, encrypted);
+      else store.removeItem(OFFLINE_QUEUE_KEY);
+    } else store.removeItem(OFFLINE_QUEUE_KEY);
     notify({ migrated: items.length });
     return { migrated: items.length };
   } catch {

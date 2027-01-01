@@ -93,6 +93,21 @@ export function loadSettings(): Settings {
   return loadSettingsBundle().settings;
 }
 
+/** Muat pengaturan dari salinan terenkripsi vault-integration; null bila tidak ada atau brankas terkunci. */
+export async function loadSettingsBundleFromVault(): Promise<SettingsBundle | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const stored = await vaultRead<Partial<Settings>>(workspaceKey(K_SETTINGS));
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return null;
+    const revision = readJson<Record<string, number>>(workspaceKey(K_SETTINGS_REV), {});
+    const settings: Settings = { ...DEFAULT_SETTINGS, ...stored };
+    if (vaultStatus() === 'unlocked') Object.assign(settings, getCachedSecrets());
+    return { settings, revision };
+  } catch {
+    return null;
+  }
+}
+
 export function saveSettings(s: Settings, changedKeys: (keyof Settings)[] = Object.keys(s) as (keyof Settings)[], expected?: Record<string, number>): boolean {
   if (typeof window === 'undefined') return false;
   try {
@@ -122,6 +137,10 @@ export function saveSettings(s: Settings, changedKeys: (keyof Settings)[] = Obje
       localStorage.setItem(key, JSON.stringify(next));
     }
     localStorage.setItem(revKey, JSON.stringify(revision));
+    // Saat brankas terbuka, simpan salinan terenkripsi pengaturan lewat vault-integration.
+    if (vault === 'unlocked') {
+      void vaultSave(workspaceKey(K_SETTINGS), stripSecretFields(next as unknown as Record<string, unknown>)).catch(() => undefined);
+    }
     return true;
   } catch (e) {
     return laporkanGagal('Pengaturan', e);
