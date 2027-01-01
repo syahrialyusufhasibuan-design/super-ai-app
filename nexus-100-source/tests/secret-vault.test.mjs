@@ -513,3 +513,65 @@ test(
     assert.equal(offline.isStrictOffline(), false);
   }),
 );
+
+
+// V1 ke v2: blob lama migrasi ke format aktif saat dibuka.
+test("Brankas: migrasi v1 ke v2 dan sinkron antar-tab bekerja", async () => {
+  withBrowser(async (ls) => {
+    // Buat blob v1 lama (format DEK sebelum v2)
+    await vault.createVault("frasa-sandi-uji-panjang", { openrouterKey: SECRET });
+    vault.lockVault();
+    // Ambil blob lama dan ubah ke format v1 tanpa fitur baru
+    const raw = ls.getItem("superai.vault.v1");
+    const blob = JSON.parse(raw);
+    // Hapus kolom v2 agar menjadi v1 murni
+    delete blob.v;
+    delete blob.wk;
+    delete blob.wiv;
+    ls.setItem("superai.vault.v1", JSON.stringify(blob));
+    // Buka v1 lama - harus bisa didekripsi dan migrasi otomatis ke v1 aktif
+    await vault.unlockVault("frasa-sandi-uji-panjang");
+    assert.equal(vault.vaultStatus(), "unlocked");
+    assert.deepEqual(vault.getCachedSecrets(), { openrouterKey: SECRET });
+    // Sinkron antar-tab setelah migrasi
+    const ch = new BroadcastChannel(vault.VAULT_SYNC_CHANNEL);
+    const syncedSecrets = await new Promise((resolve) => {
+      const listener = (e) => {
+        if (e.data?.kind === "full-backup" && e.data.keys?.["superai.settings.v1"]) {
+          ch.removeEventListener("message", listener);
+          resolve(e.data.keys["superai.settings.v1"]);
+        }
+      };
+      ch.addEventListener("message", listener);
+      vault.requestVaultKeySync();
+    });
+    assert.deepEqual(syncedSecrets, { openrouterKey: SECRET });
+  });
+});
+
+
+// Uji pembatasan percobaan unlock brankas
+test("Brankas: pembatasan percobaan unlock frasa sandi", withBrowser(async (ls) => {
+  // Reset counter dulu
+  vault.resetVaultUnlockAttempts();
+  // Buat brankas baru
+  await vault.createVault(PASS, { openrouterKey: SECRET });
+  vault.lockVault();
+  // Coba unlock 5 kali dengan frasa salah
+  for (let i = 0; i < 5; i++) {
+    await assert.rejects(() => vault.unlockVault("salah"), /Frasa sandi salah/i);
+  }
+  // Percobaan ke-6 harus gagal dengan pesan kunci terkunci
+  await assert.rejects(() => vault.unlockVault("salah"), /Terlalu banyak percobaan/i);
+  // Reset counter agar bisa unlock dengan frasa benar
+  vault.resetVaultUnlockAttempts();
+  // Unlock dengan frasa benar harus mereset counter
+  const opened = await vault.unlockVault(PASS);
+  assert.deepEqual(opened, { openrouterKey: SECRET });
+  assert.equal(vault.vaultStatus(), "unlocked");
+  // Coba lagi dengan frasa salah seharusnya masih bisa (counter sudah direset)
+  vault.lockVault();
+  await assert.rejects(() => vault.unlockVault("salah"), /Frasa sandi salah/i);
+  vault.removeVault();
+  assert.equal(vault.vaultStatus(), "none");
+}));

@@ -548,3 +548,30 @@ test("Brankas: migrasi v1 ke v2 dan sinkron antar-tab bekerja", async () => {
     assert.deepEqual(syncedSecrets, { openrouterKey: SECRET });
   });
 });
+
+
+// Uji pembatasan percobaan unlock brankas
+test("Brankas: pembatasan percobaan unlock frasa sandi", withBrowser(async (ls) => {
+  // Reset counter dulu
+  vault.resetVaultUnlockAttempts();
+  // Buat brankas baru
+  await vault.createVault(PASS, { openrouterKey: SECRET });
+  vault.lockVault();
+  // Coba unlock 5 kali dengan frasa salah
+  for (let i = 0; i < 5; i++) {
+    await assert.rejects(() => vault.unlockVault("salah"), /Frasa sandi salah/i);
+  }
+  // Percobaan ke-6 harus gagal dengan pesan kunci terkunci
+  await assert.rejects(() => vault.unlockVault("salah"), /Terlalu banyak percobaan/i);
+  // Reset counter agar bisa unlock dengan frasa benar
+  vault.resetVaultUnlockAttempts();
+  // Unlock dengan frasa benar harus mereset counter
+  const opened = await vault.unlockVault(PASS);
+  assert.deepEqual(opened, { openrouterKey: SECRET });
+  assert.equal(vault.vaultStatus(), "unlocked");
+  // Coba lagi dengan frasa salah seharusnya masih bisa (counter sudah direset)
+  vault.lockVault();
+  await assert.rejects(() => vault.unlockVault("salah"), /Frasa sandi salah/i);
+  vault.removeVault();
+  assert.equal(vault.vaultStatus(), "none");
+}));

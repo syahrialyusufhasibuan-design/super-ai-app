@@ -137,8 +137,12 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
   useEffect(() => {
     const sync = async () => setQueuedCount((await queuedForConversation(conv.id)).length);
     void sync();
-    return subscribeOfflineQueue(() => {
-      void sync();
+    return subscribeOfflineQueue((detail) => {
+      if (detail?.cleared === true) {
+        setError('Antrean telah dihapus karena tidak bisa didekripsi.');
+      } else {
+        setQueuedCount((await queuedForConversation(conv.id)).length);
+      }
     });
   }, [conv.id]);
 

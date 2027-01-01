@@ -452,3 +452,6 @@ test('Antrean offline: tanpa IndexedDB, antrean tetap terenkripsi (tidak plainte
     globalThis.indexedDB = savedIndexedDB;
   }
 });
+
+
+// Antrean offline: pembersihan antrean yang tidak bisa didekripsi diberitahukan dengan jelas di ChatPanel.

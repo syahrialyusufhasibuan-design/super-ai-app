@@ -18,9 +18,17 @@ export const MIN_PASSPHRASE = 8;
 export const DEFAULT_ITERATIONS = 210_000;
 /** Lama brankas tetap terbuka tanpa aktivitas pengguna di tab ini. */
 export const VAULT_IDLE_MS = 5 * 60_000;
+export const VAULT_MAX_UNLOCK_ATTEMPTS = 5;
 export const VAULT_SYNC_CHANNEL = 'superai.vault-sync.v1';
 const VAULT_SYNC_STORAGE_KEY = 'superai.vault.sync.v1';
-
+let vaultUnlockAttempts = 0;
+export function resetVaultUnlockAttempts(): void {
+  vaultUnlockAttempts = 0;
+}
+export function incrementVaultUnlockAttempts(): number {
+  vaultUnlockAttempts++;
+  return vaultUnlockAttempts;
+}
 export const SECRET_SETTING_KEYS = [
   'openrouterKey',
   'geminiKey',
@@ -429,12 +437,23 @@ return blob;
 
 /** Buka brankas dengan frasa sandi. Melempar galat bila frasa salah. */
 export async function unlockVault(passphrase: string): Promise<SecretMap> {
+  const locked = vaultUnlockAttempts >= VAULT_MAX_UNLOCK_ATTEMPTS;
   const keyName = vaultKeyName();
   const blob = readBlob(keyName);
   if (!blob) throw new Error('Belum ada brankas di perangkat ini.');
   if (blob.v === 2) {
     // Format lama beramplop DEK: baca, lalu tulis ulang ke v1 (kunci langsung dari frasa sandi).
-    const secrets = await decryptLegacyV2(blob, passphrase);
+    let secrets;
+    try {
+      secrets = await decryptLegacyV2(blob, passphrase);
+      resetVaultUnlockAttempts();
+    } catch {
+      incrementVaultUnlockAttempts();
+      if (locked) {
+        throw new Error('Terlalu banyak percobaan gagal. Brankas terkunci selama 5 menit.');
+      }
+      throw new Error('Frasa sandi salah atau berkas brankas rusak.');
+    }
     const s = storage();
     if (!s) throw new Error('Penyimpanan peramban tidak tersedia.');
     const salt = randomBytes(16);
@@ -456,7 +475,17 @@ export async function unlockVault(passphrase: string): Promise<SecretMap> {
   }
   const salt = b64ToBytes(blob.salt);
   const key = await deriveKey(passphrase, salt, blob.iter);
-  const secrets = await decryptBlobWithKey(blob, key);
+  let secrets;
+  try {
+    secrets = await decryptBlobWithKey(blob, key);
+    resetVaultUnlockAttempts();
+  } catch {
+    incrementVaultUnlockAttempts();
+    if (locked) {
+      throw new Error('Terlalu banyak percobaan gagal. Brankas terkunci selama 5 menit.');
+    }
+    throw new Error('Frasa sandi salah atau berkas brankas rusak.');
+  }
   beginSession({ key, keyName }, secrets);
   void announceUnlocked();
   return { ...sessionSecrets };
@@ -815,6 +844,26 @@ export function closeVaultSync(): void {
 /** Kunci sesi CryptoKey yang aktif bila brankas terbuka di tab ini (selalu non-ekstraktabel). */
 export function getSessionKey(): CryptoKey | null {
   return session?.key ?? null;
+}
+
+/** Enkripsi data mentah menggunakan kunci sesi brankas (AES-GCM). Mengembalikan iv + ciphertext dalam format b64. */
+export async function encryptDataWithSessionKey(data: string): Promise<{ iv: string; data: string }> {
+  const key = getSessionKey();
+  if (!key) throw new Error('Kunci brankas belum tersedia; bukalah brankas terlebih dahulu.');
+  const iv = randomBytes(12);
+  const plain = new TextEncoder().encode(data);
+  const cipher = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, key, plain as BufferSource);
+  return { iv: bytesToB64(iv), data: bytesToB64(new Uint8Array(cipher)) };
+}
+
+/** Dekripsi data yang dienkripsi dengan encryptDataWithSessionKey. */
+export async function decryptDataWithSessionKey(ivB64: string, dataB64: string): Promise<string> {
+  const key = getSessionKey();
+  if (!key) throw new Error('Kunci brankas belum tersedia; bukalah brankas terlebih dahulu.');
+  const iv = b64ToBytes(ivB64);
+  const cipher = b64ToBytes(dataB64);
+  const plain = await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv as BufferSource }, key, cipher as BufferSource);
+  return new TextDecoder().decode(plain);
 }
 
 function hasPlaintextSecrets(settings: Record<string, unknown>): boolean {

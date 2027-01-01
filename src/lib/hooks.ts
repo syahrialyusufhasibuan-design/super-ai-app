@@ -135,7 +135,7 @@ export function useConversations(mode: Conversation['mode'], profileId?: string)
   }, [profileId]);
 
   useEffect(() => {
-    if (profileId ? state.profileId === profileId : Boolean(state.profileId)) saveConversations(state.list);
+    if (profileId ? state.profileId === profileId : Boolean(state.profileId)) void saveConversations(state.list);
   }, [state, profileId]);
 
   const active = list.find((c) => c.id === activeId) ?? list[0];
