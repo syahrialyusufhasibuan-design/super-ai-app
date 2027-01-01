@@ -3,7 +3,6 @@
  * dan menerima data dari layanan eksternal.
  */
 
-import { vaultStatus, encryptDataWithSessionKey, decryptDataWithSessionKey } from './secret-vault';
 import type { ConnectionId } from './connections';
 
 const K_STUDIO_CONNECTIONS = 'superai.studio-connections.v1';
@@ -19,7 +18,6 @@ export interface StudioConnection {
 /** Simpan konfigurasi koneksi studio ke layanan eksternal */
 export function saveStudioConnection(conn: StudioConnection): void {
   if (typeof window === 'undefined') return;
-
   try {
     const raw = localStorage.getItem(K_STUDIO_CONNECTIONS);
     const conns: StudioConnection[] = raw ? JSON.parse(raw) : [];
@@ -33,7 +31,6 @@ export function saveStudioConnection(conn: StudioConnection): void {
 /** Ambil semua koneksi studio */
 export function getStudioConnections(): StudioConnection[] {
   if (typeof window === 'undefined') return [];
-
   try {
     const raw = localStorage.getItem(K_STUDIO_CONNECTIONS);
     return raw ? JSON.parse(raw) : [];
@@ -44,8 +41,7 @@ export function getStudioConnections(): StudioConnection[] {
 
 /** Ambil koneksi studio ke layanan tertentu */
 export function getStudioConnection(studio: string, service: ConnectionId): StudioConnection | null {
-  const conns = getStudioConnections();
-  return conns.find(c => c.studio === studio && c.service === service) || null;
+  return getStudioConnections().find(c => c.studio === studio && c.service === service) || null;
 }
 
 /** Sinkronkan hasil studio ke layanan eksternal */

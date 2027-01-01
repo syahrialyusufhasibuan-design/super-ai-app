@@ -10,16 +10,13 @@ const K_VAULT_PREFIX = 'superai.vault-data.';
 /** Simpan data terenkripsi di localStorage dengan prefix vault */
 export async function vaultSave(key: string, data: unknown): Promise<boolean> {
   if (typeof window === 'undefined') return false;
-
   try {
     const json = JSON.stringify(data);
     const vault = vaultStatus();
-
     if (vault === 'unlocked') {
       const { iv, data: encrypted } = await encryptDataWithSessionKey(json);
       localStorage.setItem(K_VAULT_PREFIX + key, iv + ':' + encrypted);
     } else {
-      // Simpan plaintext jika vault terkunci
       localStorage.setItem(K_VAULT_PREFIX + key, json);
     }
     return true;
@@ -31,42 +28,32 @@ export async function vaultSave(key: string, data: unknown): Promise<boolean> {
 /** Baca data terdekripsi dari localStorage dengan prefix vault */
 export async function vaultRead<T>(key: string): Promise<T | null> {
   if (typeof window === 'undefined') return null;
+  const raw = localStorage.getItem(K_VAULT_PREFIX + key);
+  if (!raw) return null;
 
+  // Coba plaintext dulu (terbaca walau vault terkunci)
   try {
-    const raw = localStorage.getItem(K_VAULT_PREFIX + key);
-    if (!raw) return null;
-
-    // Coba baca sebagai plaintext JSON terlebih dahulu.
-    // Data plaintext harus tetap terbaca walau vault terkunci.
-    try {
-      return JSON.parse(raw) as T;
-    } catch {
-      // Bukan JSON plaintext, lanjut cek format terenkripsi.
-    }
-
-    // Format terenkripsi (ivB64:dataB64) — hanya baca jika vault terbuka
-    const colonIdx = raw.indexOf(':');
-    if (colonIdx > 0) {
-      const vault = vaultStatus();
-      if (vault === 'unlocked') {
-        try {
-          const ivB64 = raw.slice(0, colonIdx);
-          const dataB64 = raw.slice(colonIdx + 1);
-          const decrypted = await decryptDataWithSessionKey(ivB64, dataB64);
-          if (decrypted) return JSON.parse(decrypted) as T;
-        } catch {
-          return null;
-        }
-      }
-      // Jika vault terkunci, tetap return null untuk data terenkripsi
-      return null;
-    }
-
-    // Bukan plaintext dan bukan format terenkripsi
-    return null;
+    return JSON.parse(raw) as T;
   } catch {
-    return null;
+    // Bukan JSON plaintext, lanjut cek format terenkripsi
   }
+
+  // Format terenkripsi (ivB64:dataB64) — hanya baca jika vault terbuka
+  const colonIdx = raw.indexOf(':');
+  if (colonIdx >= 0) {
+    const vault = vaultStatus();
+    if (vault === 'unlocked') {
+      try {
+        const ivB64 = raw.slice(0, colonIdx);
+        const dataB64 = raw.slice(colonIdx + 1);
+        const decrypted = await decryptDataWithSessionKey(ivB64, dataB64);
+        if (decrypted) return JSON.parse(decrypted) as T;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
 }
 
 /** Hapus data dari localStorage vault */

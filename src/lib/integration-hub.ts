@@ -8,9 +8,8 @@
  */
 
 import { vaultStatus } from './secret-vault';
-import { busSend, busSendResult, busGetLatest } from './studio-data-bus';
-import { saveStudioConnection, syncStudioToService } from './studio-connection-bridge';
-import { vaultSave, vaultRead } from './vault-integration';
+import { busSendResult } from './studio-data-bus';
+import { vaultSave } from './vault-integration';
 
 export interface IntegrationStatus {
   vault: 'none' | 'locked' | 'unlocked';
@@ -22,9 +21,8 @@ export interface IntegrationStatus {
 /** Dapatkan status integrasi keseluruhan */
 export function getIntegrationStatus(): IntegrationStatus {
   const vault = vaultStatus();
-  const connections = JSON.parse(
-    localStorage.getItem('superai.studio-connections.v1') || '[]'
-  ) as any[];
+  const raw = localStorage.getItem('superai.studio-connections.v1');
+  const connections = raw ? JSON.parse(raw) : [];
 
   return {
     vault,
@@ -38,14 +36,8 @@ export function getIntegrationStatus(): IntegrationStatus {
 export async function syncStudioEverywhere(studio: string, data: any): Promise<void> {
   if (typeof window === 'undefined') return;
 
-  // 1. Kirim ke bus data (untuk studio lain)
   await busSendResult(studio, data);
-
-  // 2. Simpan ke vault (enkripsi sensitif)
   await vaultSave(`studio:${studio}`, data);
-
-  // 3. Sinkronkan ke layanan eksternal yang terhubung
-  // (Akan diimplementasikan sesuai koneksi aktif)
 }
 
 /** Cek apakah vault terbuka dan siap digunakan */
@@ -56,16 +48,4 @@ export function isVaultReady(): boolean {
 /** Inisialisasi integrasi saat app dimulai */
 export function initIntegration(): void {
   if (typeof window === 'undefined') return;
-
-  // Log status integrasi
-  const status = getIntegrationStatus();
-  console.log('[Integration Hub] Status:', status);
-
-  // Event listener untuk perubahan vault
-  if (typeof window.addEventListener === 'function') {
-    window.addEventListener('superai:vault-changed', () => {
-      const newStatus = getIntegrationStatus();
-      console.log('[Integration Hub] Vault changed:', newStatus);
-    });
-  }
 }
