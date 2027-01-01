@@ -846,6 +846,26 @@ export function getSessionKey(): CryptoKey | null {
   return session?.key ?? null;
 }
 
+/** Enkripsi data mentah menggunakan kunci sesi brankas (AES-GCM). Mengembalikan iv + ciphertext dalam format b64. */
+export async function encryptDataWithSessionKey(data: string): Promise<{ iv: string; data: string }> {
+  const key = getSessionKey();
+  if (!key) throw new Error('Kunci brankas belum tersedia; bukalah brankas terlebih dahulu.');
+  const iv = randomBytes(12);
+  const plain = new TextEncoder().encode(data);
+  const cipher = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, key, plain as BufferSource);
+  return { iv: bytesToB64(iv), data: bytesToB64(new Uint8Array(cipher)) };
+}
+
+/** Dekripsi data yang dienkripsi dengan encryptDataWithSessionKey. */
+export async function decryptDataWithSessionKey(ivB64: string, dataB64: string): Promise<string> {
+  const key = getSessionKey();
+  if (!key) throw new Error('Kunci brankas belum tersedia; bukalah brankas terlebih dahulu.');
+  const iv = b64ToBytes(ivB64);
+  const cipher = b64ToBytes(dataB64);
+  const plain = await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv as BufferSource }, key, cipher as BufferSource);
+  return new TextDecoder().decode(plain);
+}
+
 function hasPlaintextSecrets(settings: Record<string, unknown>): boolean {
   return Object.keys(collectSecrets(settings)).length > 0;
 }

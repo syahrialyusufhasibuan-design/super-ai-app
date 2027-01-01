@@ -8,6 +8,7 @@ import {
   updateVaultSecrets,
   vaultStatus,
   type SecretMap,
+  encryptDataWithSessionKey,
 } from './secret-vault';
 
 export { DEFAULT_SETTINGS };
@@ -165,7 +166,7 @@ function mergeConversations(current: Conversation[], incoming: Conversation[]): 
   return Array.from(merged.values()).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
 
-export function saveConversations(list: Conversation[]): boolean {
+export async function saveConversations(list: Conversation[]): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   try {
     const deleted = deletedConversations();
@@ -173,7 +174,18 @@ export function saveConversations(list: Conversation[]): boolean {
     const merged = mergeConversations(readJson<Conversation[]>(workspaceKey(K_CONVOS), []), clean)
       .map((c) => ({ ...c, messages: c.messages.slice(-120) }))
       .slice(0, 80);
-    localStorage.setItem(workspaceKey(K_CONVOS), JSON.stringify(merged));
+    const json = JSON.stringify(merged);
+    // Enkripsi riwayat dengan kunci brankas bila vault terbuka
+    const vault = vaultStatus();
+    if (vault === 'unlocked') {
+      try {
+        const { iv, data } = await encryptDataWithSessionKey(json);
+        localStorage.setItem(workspaceKey(K_CONVOS), iv + ':' + data);
+      } catch {
+        // Jika gagal enkripsi, simpan plaintext sebagai fallback
+      }
+    }
+    localStorage.setItem(workspaceKey(K_CONVOS), json);
     return true;
   } catch (e) {
     return laporkanGagal('Riwayat percakapan', e);

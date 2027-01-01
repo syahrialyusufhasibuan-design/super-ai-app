@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {Activity, Archive, ArrowRight, Blocks, Bot, BrainCircuit, Check, Clapperboard, Code, Crown, Database, FileCog, FileStack, FileText, Film, Folder, Image as ImageIcon, ImagePlus, LayoutGrid, Loader2, Mail, MessagesSquare, Mic, Music2, PenTool, Presentation, ScrollText, Search, Sparkles, Stethoscope, Zap} from 'lucide-react';
 import type { Tab } from './Sidebar';
 import { loadConversations } from '@/lib/store';
+import { initIntegration } from '@/lib/integration-hub';
 import { loadApps } from '@/lib/apps';
 import { loadGallery } from '@/lib/gallery';
 import { loadReports } from '@/lib/reports-store';
@@ -125,6 +126,10 @@ export default function Dashboard({ onNavigate, onQuickPrompt, providerLabel, st
       window.removeEventListener('superai:ai-quota', segarkanRiwayat);
       window.removeEventListener('storage', segarkanRiwayat);
     };
+  }, []);
+
+  useEffect(() => {
+    initIntegration();
   }, []);
 
   useEffect(() => {
