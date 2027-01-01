@@ -144,33 +144,17 @@ export function markConversationsRemoved(ids: string[]): void {
   }
 }
 
-export function loadConversations(): Conversation[] {
+export async function loadConversations(): Promise<Conversation[]> {
   if (typeof window === 'undefined') return [];
   try {
     const deleted = deletedConversations();
 
-    // Coba baca dari vault terlebih dahulu (prefix superai.vault-data.)
-    const vaultKey = 'superai.vault-data.conversations';
-    const vaultRaw = localStorage.getItem(vaultKey);
-    let list: Conversation[] | null = null;
-    if (vaultRaw) {
-      try {
-        list = JSON.parse(vaultRaw);
-      } catch {
-        // Mungkin terenkripsi — tidak bisa dekripsi synchronously
-      }
-    }
+    // Baca lewat vault-integration (terdekripsi bila vault terbuka)
+    let list = await vaultRead<Conversation[]>('conversations');
 
-    // Fallback ke key lama
+    // Fallback ke key lama untuk data plaintext sebelum migrasi
     if (!list) {
-      const raw = localStorage.getItem(workspaceKey(K_CONVOS));
-      if (raw) {
-        try {
-          list = JSON.parse(raw);
-        } catch {
-          // Bukan JSON plaintext
-        }
-      }
+      list = readJson<Conversation[] | null>(workspaceKey(K_CONVOS), null);
     }
 
     return Array.isArray(list)
@@ -195,15 +179,23 @@ export async function saveConversations(list: Conversation[]): Promise<boolean> 
   try {
     const deleted = deletedConversations();
     const clean = list.filter((c) => !deleted[c.id]);
-    const merged = mergeConversations(readJson<Conversation[]>(workspaceKey(K_CONVOS), []), clean)
+    const existing = (await vaultRead<Conversation[]>('conversations')) ?? readJson<Conversation[]>(workspaceKey(K_CONVOS), []);
+    const merged = mergeConversations(existing, clean)
       .map((c) => ({ ...c, messages: c.messages.slice(-120) }))
       .slice(0, 80);
-    const json = JSON.stringify(merged);
     // Simpan riwayat via vault (terenkripsi bila vault terbuka)
     const saved = await vaultSave('conversations', merged);
-    if (saved) return true;
-    // Fallback ke localStorage biasa
-    localStorage.setItem(workspaceKey(K_CONVOS), json);
+    if (saved) {
+      // Hapus salinan plaintext lama agar riwayat tidak bocor di localStorage
+      try {
+        localStorage.removeItem(workspaceKey(K_CONVOS));
+      } catch {
+        /* abaikan */
+      }
+      return true;
+    }
+    // Fallback ke localStorage biasa bila vault gagal
+    localStorage.setItem(workspaceKey(K_CONVOS), JSON.stringify(merged));
     return true;
   } catch (e) {
     return laporkanGagal('Riwayat percakapan', e);

@@ -134,26 +134,36 @@ export default function Dashboard({ onNavigate, onQuickPrompt, providerLabel, st
 
   useEffect(() => {
     setGreeting(sapaanHangat());
-    try {
-      setStats({
-        convos: loadConversations().length,
-        apps: loadApps().length,
-        media: loadGallery().length,
-        reports: loadReports().length,
-      });
-      const out: Recent[] = [];
-      for (const a of loadApps().slice(0, 3)) out.push({ title: a.name || 'Aplikasi', sub: (a.prompt || '').slice(0, 60), tab: 'app' });
-      for (const r of loadReports().slice(0, 2)) out.push({ title: r.title, sub: `${r.sections.length} bagian · laporan PDF`, tab: 'doc' });
-      for (const c of loadConversations().slice(0, 3)) out.push({ title: c.title || 'Percakapan', sub: `mode ${c.mode}`, tab: 'chat' });
-      const animasi = loadAnimationProject();
-      if (animasi) out.push({ title: animasi.title, sub: `${animasi.scenes.length} adegan · ${animasi.genre}`, tab: 'animation' });
-      const film = loadFilmProject();
-      if (film) out.push({ title: film.title, sub: `${film.scenes.length} adegan · ${filmGenre(film.genre).label}`, tab: 'film' });
-      setRecent(out.slice(0, 8));
-    } catch {
-      setStats(NO_STATS);
-      setRecent([]);
-    }
+    let batal = false;
+    void (async () => {
+      try {
+        const convos = await loadConversations();
+        if (batal) return;
+        setStats({
+          convos: convos.length,
+          apps: loadApps().length,
+          media: loadGallery().length,
+          reports: loadReports().length,
+        });
+        const out: Recent[] = [];
+        for (const a of loadApps().slice(0, 3)) out.push({ title: a.name || 'Aplikasi', sub: (a.prompt || '').slice(0, 60), tab: 'app' });
+        for (const r of loadReports().slice(0, 2)) out.push({ title: r.title, sub: `${r.sections.length} bagian · laporan PDF`, tab: 'doc' });
+        for (const c of convos.slice(0, 3)) out.push({ title: c.title || 'Percakapan', sub: `mode ${c.mode}`, tab: 'chat' });
+        const animasi = loadAnimationProject();
+        if (animasi) out.push({ title: animasi.title, sub: `${animasi.scenes.length} adegan · ${animasi.genre}`, tab: 'animation' });
+        const film = loadFilmProject();
+        if (film) out.push({ title: film.title, sub: `${film.scenes.length} adegan · ${filmGenre(film.genre).label}`, tab: 'film' });
+        setRecent(out.slice(0, 8));
+      } catch {
+        if (!batal) {
+          setStats(NO_STATS);
+          setRecent([]);
+        }
+      }
+    })();
+    return () => {
+      batal = true;
+    };
   }, []);
 
   useEffect(() => {

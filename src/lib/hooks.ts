@@ -116,21 +116,29 @@ export function useConversations(mode: Conversation['mode'], profileId?: string)
   const activeId = state.profileId === profileId || !profileId ? state.activeId : '';
 
   useEffect(() => {
-    const loaded = loadConversations();
-    const first = loaded[0] ?? newConversation(mode);
-    setState({ profileId: profileId ?? '', list: loaded.length ? loaded : [first], activeId: first.id });
+    let aktif = true;
+    void (async () => {
+      const loaded = await loadConversations();
+      if (!aktif) return;
+      const first = loaded[0] ?? newConversation(mode);
+      setState({ profileId: profileId ?? '', list: loaded.length ? loaded : [first], activeId: first.id });
+    })();
     const key = workspaceKey('superai.conversations.v1');
     const deletedKey = workspaceKey('superai.conversations.deleted.v1');
     const sync = (e: StorageEvent) => {
       if (e.key !== key && e.key !== deletedKey) return;
-      const next = loadConversations();
-      setState((prev) => {
-        if ((prev.profileId ?? '') !== (profileId ?? '')) return prev;
-        return { ...prev, list: next, activeId: next.some((c) => c.id === prev.activeId) ? prev.activeId : next[0]?.id ?? '' };
+      void loadConversations().then((next) => {
+        setState((prev) => {
+          if ((prev.profileId ?? '') !== (profileId ?? '')) return prev;
+          return { ...prev, list: next, activeId: next.some((c) => c.id === prev.activeId) ? prev.activeId : next[0]?.id ?? '' };
+        });
       });
     };
     window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
+    return () => {
+      aktif = false;
+      window.removeEventListener('storage', sync);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileId]);
 
