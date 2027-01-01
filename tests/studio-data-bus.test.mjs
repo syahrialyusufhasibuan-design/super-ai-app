@@ -92,11 +92,10 @@ function withBrowser(fn) {
 }
 
 test('Bus: kirim dan baca data plaintext saat vault terkunci', withBrowser(async (ls) => {
-  const result = await bus.busSend({ from: 'studio-a', type: 'result', data: JSON.stringify({ msg: 'hello' }), timestamp: Date.now() });
-  assert.strictEqual(result, undefined);
+  await bus.busSend({ from: 'studio-a', type: 'result', data: JSON.stringify({ msg: 'hello' }), timestamp: Date.now() });
   const read = await bus.busRead();
   assert.notStrictEqual(read, null);
-  assert.strictEqual(read?.studio, undefined); // raw data, not StudioResult
+  assert.strictEqual(read?.from, 'studio-a');
 }));
 
 test('Bus: kirim dan baca data terenkripsi saat vault terbuka', withBrowser(async (ls) => {
@@ -128,8 +127,9 @@ test('Bus: tidak bisa baca encrypted data saat vault terkunci', withBrowser(asyn
 }));
 
 test('Bus: plaintext tetap terbaca saat vault terkunci', withBrowser(async (ls) => {
-  ls.setItem('superai.studio-bus.v1', JSON.stringify({ studio: 'test', data: 'hello', at: 123 }));
+  const msg = { from: 'test', type: 'result', data: JSON.stringify({ studio: 'test', data: 'hello', at: 123 }), timestamp: Date.now() };
+  ls.setItem('superai.studio-bus.v1', JSON.stringify([msg]));
   const read = await bus.busRead();
   assert.notStrictEqual(read, null);
-  assert.strictEqual(read?.studio, 'test');
+  assert.strictEqual(read?.from, 'test');
 }));
