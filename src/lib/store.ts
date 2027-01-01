@@ -43,9 +43,15 @@ export const peringatanGagalMenyimpan = () => kegagalanTerakhir;
 function laporkanGagal(nama: string, e: unknown): false {
   const sebab = e instanceof Error ? e.name : 'kesalahan tidak dikenal';
   const penuh = /quota|security|blocked|invalidstate/i.test(sebab) || /quota|penuh|diblokir/i.test(e instanceof Error ? e.message : '');
-  kegagalanTerakhir = penuh
+  // Cek apakah error berhubungan dengan brankas terkunci
+  const terkunci = /brankas terkunci/i.test(sebab) || /brankas terkunci/i.test(e instanceof Error ? e.message : '');
+  kegagalanTerakhir = penuh && !terkunci
     ? `${nama} gagal disimpan karena penyimpanan peramban penuh atau diblokir — isinya tetap ada sampai tab ini ditutup. Hapus hasil lama atau ekspor data, lalu coba lagi.`
-    : `${nama} gagal disimpan di perangkat (${sebab}) — isinya tetap ada sampai tab ini ditutup.`;
+    : terkunci
+      ? `${nama} gagal disimpan karena brankas terkunci — buka brankas dulu untuk menyimpan pengaturan.`
+      : penuh
+        ? `${nama} gagal disimpan karena penyimpanan peramban penuh atau diblokir — isinya tetap ada sampai tab ini ditutup. Hapus hasil lama atau ekspor data, lalu coba lagi.`
+        : `${nama} gagal disimpan di perangkat (${sebab}) — isinya tetap ada sampai tab ini ditutup.`;
   penoton.forEach((p) => p(kegagalanTerakhir));
   return false;
 }
