@@ -8,8 +8,8 @@ import {
   updateVaultSecrets,
   vaultStatus,
   type SecretMap,
-  encryptDataWithSessionKey,
 } from './secret-vault';
+import { vaultSave, vaultRead } from './vault-integration';
 
 export { DEFAULT_SETTINGS };
 
@@ -147,18 +147,30 @@ export function markConversationsRemoved(ids: string[]): void {
 export function loadConversations(): Conversation[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem(workspaceKey(K_CONVOS));
-    if (!raw) return [];
     const deleted = deletedConversations();
 
-    // Coba plaintext JSON dulu
+    // Coba baca dari vault terlebih dahulu (prefix superai.vault-data.)
+    const vaultKey = 'superai.vault-data.conversations';
+    const vaultRaw = localStorage.getItem(vaultKey);
     let list: Conversation[] | null = null;
-    try {
-      list = JSON.parse(raw);
-    } catch {
-      // Bukan JSON plaintext — data mungkin terenkripsi (ivB64:dataB64)
-      // Dekripsi async tidak bisa dilakukan di sini (sync function);
-      // kembalikan kosong, data akan dimuat ulang saat vault terbuka
+    if (vaultRaw) {
+      try {
+        list = JSON.parse(vaultRaw);
+      } catch {
+        // Mungkin terenkripsi — tidak bisa dekripsi synchronously
+      }
+    }
+
+    // Fallback ke key lama
+    if (!list) {
+      const raw = localStorage.getItem(workspaceKey(K_CONVOS));
+      if (raw) {
+        try {
+          list = JSON.parse(raw);
+        } catch {
+          // Bukan JSON plaintext
+        }
+      }
     }
 
     return Array.isArray(list)
@@ -187,17 +199,10 @@ export async function saveConversations(list: Conversation[]): Promise<boolean> 
       .map((c) => ({ ...c, messages: c.messages.slice(-120) }))
       .slice(0, 80);
     const json = JSON.stringify(merged);
-    // Enkripsi riwayat dengan kunci brankas bila vault terbuka
-    const vault = vaultStatus();
-    if (vault === 'unlocked') {
-      try {
-        const { iv, data } = await encryptDataWithSessionKey(json);
-        localStorage.setItem(workspaceKey(K_CONVOS), iv + ':' + data);
-        return true;
-      } catch {
-        // Jika gagal enkripsi, simpan plaintext sebagai fallback
-      }
-    }
+    // Simpan riwayat via vault (terenkripsi bila vault terbuka)
+    const saved = await vaultSave('conversations', merged);
+    if (saved) return true;
+    // Fallback ke localStorage biasa
     localStorage.setItem(workspaceKey(K_CONVOS), json);
     return true;
   } catch (e) {
