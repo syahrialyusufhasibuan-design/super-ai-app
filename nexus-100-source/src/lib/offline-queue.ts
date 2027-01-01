@@ -1,5 +1,5 @@
 import type { ChatRequest, Source } from './types';
-import { getSessionKey, onVaultLock, vaultStatus } from './secret-vault';
+import { getSessionKey, onVaultChange, onVaultLock, vaultStatus } from './secret-vault';
 import { getDeviceKey } from './device-key';
 
 /**
@@ -12,7 +12,8 @@ import { getDeviceKey } from './device-key';
  * Isi antrean selalu dienkripsi AES-GCM dan tidak pernah ditulis plaintext:
  * - brankas terbuka  : pakai kunci sesi brankas;
  * - brankas belum ada: pakai kunci perangkat non-ekstraktabel (IndexedDB);
- * - brankas terkunci : antrean tidak disimpan dan dibersihkan otomatis saat dikunci.
+ * - brankas terkunci : antrean baru tidak disimpan; antrean terenkripsi lama dibersihkan
+ *   saat brankas dikunci manual, atau menunggu dibuka lagi bila terkunci otomatis.
  */
 
 export const OFFLINE_QUEUE_KEY = 'superai.offline-queue.v1';
@@ -45,10 +46,17 @@ function storage(): Storage | null {
   }
 }
 
-function notify(): void {
+export interface OfflineQueueNotice {
+  /** Jumlah item yang dienkripsi ulang ke kunci brankas. */
+  migrated?: number;
+  /** true = antrean tidak bisa didekripsi dengan kunci mana pun dan sudah dihapus. */
+  cleared?: boolean;
+}
+
+function notify(detail?: OfflineQueueNotice): void {
   try {
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-      window.dispatchEvent(new Event(OFFLINE_QUEUE_EVENT));
+      window.dispatchEvent(new CustomEvent(OFFLINE_QUEUE_EVENT, { detail: detail ?? {} }));
     }
   } catch {
     /* abaikan */
@@ -87,15 +95,6 @@ async function decryptList(raw: string, key: CryptoKey): Promise<QueuedChat[] | 
     return parsed as QueuedChat[];
   } catch {
     return null;
-  }
-}
-
-function isEncryptedBlob(raw: string): boolean {
-  try {
-    const obj = JSON.parse(raw);
-    return Boolean(obj && typeof obj === 'object' && obj.iv && obj.data);
-  } catch {
-    return false;
   }
 }
 
@@ -143,21 +142,29 @@ export async function loadOfflineQueue(): Promise<QueuedChat[]> {
             legacyPlaintext = true;
           }
         } catch {
-          return [];
+          /* bukan plaintext lama; coba kunci perangkat di bawah */
+        }
+        // Brankas terbuka tetapi antrean masih terkunci kunci perangkat (dibuat sebelum brankas ada):
+        // dekripsi dengan kunci perangkat lalu enkripsi ulang dengan kunci brankas.
+        if (!parsed && getSessionKey()) {
+          const device = await getDeviceKey().catch(() => null);
+          const fromDevice = device ? await decryptList(raw, device) : null;
+          if (fromDevice) {
+            parsed = fromDevice;
+            legacyPlaintext = true;
+          }
         }
       }
     } else {
-      // Brankas terkunci: hanya data lama plaintext yang dibaca; data terenkripsi dibersihkan.
+      // Brankas terkunci di tab ini: data terenkripsi dibiarkan (tidak bisa dibaca) sampai
+      // brankas dibuka lagi; hanya data lama plaintext yang masih dibaca lalu dienkripsi ulang.
       try {
         parsed = JSON.parse(raw);
       } catch {
         store.removeItem(OFFLINE_QUEUE_KEY);
         return [];
       }
-      if (!Array.isArray(parsed)) {
-        if (isEncryptedBlob(raw)) store.removeItem(OFFLINE_QUEUE_KEY);
-        return [];
-      }
+      if (!Array.isArray(parsed)) return [];
     }
     if (!Array.isArray(parsed)) return [];
     const items = validItems(parsed);
@@ -205,6 +212,54 @@ export async function queuedForConversation(conversationId: string): Promise<Que
   return list.filter((x) => x.conversationId === conversationId);
 }
 
+/**
+ * Saat brankas dibuat/dibuka, pindahkan antrean yang terenkripsi dengan kunci perangkat
+ * (dibuat sebelum brankas ada) ke kunci brankas. Antrean yang tidak bisa didekripsi dengan
+ * kunci mana pun dihapus dengan jelas lewat pemberitahuan, bukan diabaikan diam-diam.
+ */
+export async function migrateOfflineQueueToVault(): Promise<OfflineQueueNotice> {
+  const store = storage();
+  if (!store) return {};
+  const sessionKey = getSessionKey();
+  if (!sessionKey) return {};
+  try {
+    const raw = store.getItem(OFFLINE_QUEUE_KEY);
+    if (!raw) return {};
+    // Sudah terbaca dengan kunci brankas: tidak perlu dipindahkan.
+    if (await decryptList(raw, sessionKey)) return {};
+    let items: QueuedChat[] = [];
+    let recoverable = false;
+    try {
+      const legacy = JSON.parse(raw);
+      if (Array.isArray(legacy)) {
+        items = validItems(legacy);
+        recoverable = true;
+      }
+    } catch {
+      /* terenkripsi, bukan plaintext */
+    }
+    if (!recoverable) {
+      const device = await getDeviceKey().catch(() => null);
+      const fromDevice = device ? await decryptList(raw, device) : null;
+      if (fromDevice) {
+        items = validItems(fromDevice);
+        recoverable = true;
+      }
+    }
+    if (!recoverable) {
+      store.removeItem(OFFLINE_QUEUE_KEY);
+      notify({ cleared: true });
+      return { cleared: true };
+    }
+    if (items.length) store.setItem(OFFLINE_QUEUE_KEY, await encryptList(items, sessionKey));
+    else store.removeItem(OFFLINE_QUEUE_KEY);
+    notify({ migrated: items.length });
+    return { migrated: items.length };
+  } catch {
+    return {};
+  }
+}
+
 /** Bersihkan antrean (dipanggil saat brankas dikunci). */
 export function clearOfflineQueue(): void {
   const store = storage();
@@ -220,6 +275,22 @@ export function clearOfflineQueue(): void {
 onVaultLock(() => {
   clearOfflineQueue();
 });
+
+let migrationChain: Promise<void> = Promise.resolve();
+
+// Pindahkan antrean lama (kunci perangkat) ke kunci brankas saat brankas dibuat atau dibuka.
+onVaultChange(() => {
+  if (vaultStatus() !== 'unlocked') return;
+  migrationChain = migrationChain
+    .then(() => migrateOfflineQueueToVault())
+    .then(() => undefined)
+    .catch(() => undefined);
+});
+
+/** Tunggu pemindahan antrean otomatis selesai (dipakai uji dan sebelum menutup halaman). */
+export function flushOfflineQueueMigration(): Promise<void> {
+  return migrationChain.catch(() => undefined);
+}
 
 /** Berlangganan perubahan antrean (tab yang sama) dan perubahan dari tab lain. */
 export function subscribeOfflineQueue(listener: () => void): () => void {

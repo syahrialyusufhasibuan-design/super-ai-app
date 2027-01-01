@@ -271,6 +271,7 @@ test('Antrean offline: dua flush bersamaan tidak mengirim item yang sama dua kal
   assert.deepEqual(await loadOfflineQueue(), []);
 });
 
+const { migrateOfflineQueueToVault, flushOfflineQueueMigration } = await import('../src/lib/offline-queue.ts');
 const vault = await import('../src/lib/secret-vault.ts');
 
 test('Antrean offline: tanpa brankas, isi antrean dienkripsi dengan kunci perangkat non-ekstraktabel', async () => {
@@ -329,6 +330,83 @@ test('Antrean offline: mengunci brankas membersihkan antrean yang menunggu', asy
   vault.lockVault();
   assert.equal(globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY), null, 'antrean harus dihapus saat brankas dikunci');
   assert.deepEqual(await loadOfflineQueue(), []);
+});
+
+test('Antrean offline: kunci otomatis brankas menyimpan antrean terenkripsi sampai dibuka lagi', async () => {
+  pasangLingkungan();
+  vault.setVaultIdleTimeout(150);
+  try {
+    await vault.createVault('frasa-sandi-uji-panjang', { openrouterKey: 'sk-rahasia' });
+    await enqueueChat(antrean('a', 'conv-1', 'Tetap menunggu'));
+    const raw = globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY);
+    assert.ok(raw, 'antrean tersimpan');
+    for (let i = 0; i < 100 && vault.vaultStatus() !== 'locked'; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(vault.vaultStatus(), 'locked', 'brankas terkunci otomatis saat idle');
+    assert.equal(globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY), raw, 'kunci otomatis tidak menghapus antrean terenkripsi');
+    assert.equal(raw.includes('Tetap menunggu'), false, 'antrean tetap terenkripsi');
+    assert.deepEqual(await loadOfflineQueue(), [], 'antrean tidak terbaca saat brankas terkunci');
+
+    await vault.unlockVault('frasa-sandi-uji-panjang');
+    const list = await loadOfflineQueue();
+    assert.equal(list.length, 1);
+    assert.equal(list[0].body.messages[0].content, 'Tetap menunggu');
+  } finally {
+    vault.setVaultIdleTimeout(vault.VAULT_IDLE_MS);
+    vault.lockVault();
+  }
+});
+
+test('Antrean offline: membuat brankas mengenkripsi ulang antrean lama dengan kunci brankas', async () => {
+  pasangLingkungan();
+  vault.removeVault();
+  // Antrean dibuat sebelum brankas ada: terenkripsi dengan kunci perangkat.
+  await enqueueChat(antrean('a', 'conv-1', 'Antrean sebelum brankas'));
+  const rawLama = globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY);
+  assert.ok(rawLama, 'antrean tersimpan dengan kunci perangkat');
+
+  const notice = [];
+  const target = globalThis.window;
+  const listener = (e) => notice.push(e.detail ?? {});
+  target.addEventListener('superai:offline-queue', listener);
+  try {
+    await vault.createVault('frasa-sandi-uji-panjang', { openrouterKey: 'sk-rahasia' });
+    await flushOfflineQueueMigration();
+    const rawBaru = globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY);
+    assert.ok(rawBaru, 'antrean tetap ada setelah brankas dibuat');
+    assert.notEqual(rawBaru, rawLama, 'antrean harus dienkripsi ulang dengan kunci brankas');
+    assert.equal(rawBaru.includes('Antrean sebelum brankas'), false, 'isi antrean tetap terenkripsi');
+    assert.ok(notice.some((d) => d.migrated === 1), 'pemberitahuan pemindahan dikirim');
+
+    const list = await loadOfflineQueue();
+    assert.deepEqual(list.map((x) => x.id), ['a'], 'antrean lama tetap terbaca setelah brankas dibuat');
+    assert.equal(list[0].body.messages[0].content, 'Antrean sebelum brankas');
+  } finally {
+    target.removeEventListener('superai:offline-queue', listener);
+    vault.lockVault();
+  }
+});
+
+test('Antrean offline: antrean yang tidak bisa didekripsi dihapus dengan pemberitahuan jelas', async () => {
+  pasangLingkungan();
+  vault.removeVault();
+  await vault.createVault('frasa-sandi-uji-panjang', { openrouterKey: 'sk-rahasia' });
+  await flushOfflineQueueMigration();
+  // Blob terenkripsi dengan kunci lain yang tidak bisa dibuka kunci brankas maupun kunci perangkat.
+  const acak = (n) => Buffer.from(Array.from({ length: n }, (_, i) => (i * 37) % 256)).toString('base64');
+  globalThis.localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify({ v: 1, iv: acak(12), data: acak(48) }));
+  const notice = [];
+  const target = globalThis.window;
+  const listener = (e) => notice.push(e.detail ?? {});
+  target.addEventListener('superai:offline-queue', listener);
+  try {
+    const hasil = await migrateOfflineQueueToVault();
+    assert.deepEqual(hasil, { cleared: true });
+    assert.equal(globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY), null, 'antrean rusak dihapus, bukan dibiarkan');
+    assert.ok(notice.some((d) => d.cleared === true), 'penghapusan diberitahukan dengan jelas');
+  } finally {
+    target.removeEventListener('superai:offline-queue', listener);
+    vault.lockVault();
+  }
 });
 
 test('Antrean offline: flush item terenkripsi saat brankas terbuka lalu kosong', async () => {

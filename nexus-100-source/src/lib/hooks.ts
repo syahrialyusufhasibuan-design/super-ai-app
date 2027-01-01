@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_SETTINGS, loadConversations, loadSettingsBundle, markConversationsRemoved, newConversation, saveConversations, saveSettings } from './store';
 import { activeProfileId, setActiveProfile, workspaceKey, type WorkspaceProfile } from './profiles';
+import { onVaultChange } from './secret-vault';
 import { fetchStatus, type StatusResult } from './client';
 import { batasAi, kuotaAi, type KuotaAi } from './plan';
 import type { Conversation, PlanId, PromptSeed, Settings } from './types';
@@ -45,7 +46,12 @@ export function useSettings(profileId?: string) {
       if (e.key === key || e.key === revKey) setSettings(loadSettingsBundle().settings);
     };
     window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
+    // Brankas bisa terbuka/terkunci dari tab lain: muat ulang pengaturan agar kunci rahasia ikut berubah.
+    const offVault = onVaultChange(() => setSettings(loadSettingsBundle().settings));
+    return () => {
+      window.removeEventListener('storage', sync);
+      offVault();
+    };
   }, [profileId]);
 
   const update = useCallback((patch: Partial<Settings>) => {

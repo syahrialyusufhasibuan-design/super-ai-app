@@ -8,6 +8,7 @@ import {
   createVault,
   lockVault,
   MIN_PASSPHRASE,
+  onVaultChange,
   removeVault,
   unlockVault,
   vaultStatus,
@@ -192,6 +193,8 @@ export default function SettingsPanel({ settings, onUpdate, profileId, onProfile
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => onVaultChange(() => setVault(vaultStatus())), []);
+
   useEffect(() => {
     setVault(vaultStatus());
     if (profileId) setProfiles(loadProfiles());
@@ -354,6 +357,8 @@ export default function SettingsPanel({ settings, onUpdate, profileId, onProfile
             <p className="mb-3 text-[11px] leading-relaxed text-zinc-500">
               Kunci API (OpenRouter, Gemini, Groq, Pixazo, Netlify, Claude, endpoint kustom) dienkripsi AES-GCM 256-bit dengan frasa sandi
               lalu disimpan di perangkat ini. Frasa sandi tidak pernah disimpan. Setelah halaman dimuat ulang, brankas terkunci sampai Anda membukanya.
+              Brankas terkunci otomatis setelah 5 menit tanpa aktivitas atau saat tab ini disembunyikan. Tab lain di peramban ini ikut tersinkron saat brankas
+              dibuka atau dikunci manual.
             </p>
             <div className="flex items-center gap-2 text-xs text-zinc-400">
               <span>Status brankas:</span>

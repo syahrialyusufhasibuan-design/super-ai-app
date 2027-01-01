@@ -64,13 +64,39 @@ class MockStorage {
   }
 }
 
+// Jendela dan dokumen tiruan yang dipakai bersama agar pendengar event terpasang sekali.
+const winTarget = new EventTarget();
+const docTarget = new EventTarget();
+let visibility = 'visible';
+const docMock = {
+  addEventListener: (type, fn) => docTarget.addEventListener(type, fn),
+  removeEventListener: (type, fn) => docTarget.removeEventListener(type, fn),
+  dispatchEvent: (event) => docTarget.dispatchEvent(event),
+  get visibilityState() {
+    return visibility;
+  },
+  get hidden() {
+    return visibility === 'hidden';
+  },
+};
+const winMock = {
+  addEventListener: (type, fn, opts) => winTarget.addEventListener(type, fn, opts),
+  removeEventListener: (type, fn) => winTarget.removeEventListener(type, fn),
+  dispatchEvent: (event) => winTarget.dispatchEvent(event),
+  document: docMock,
+};
+const tunggu = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 function withBrowser(fn) {
   return async () => {
     const ls = new MockStorage();
     const prevLs = globalThis.localStorage;
     const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    visibility = 'visible';
     globalThis.localStorage = ls;
-    globalThis.window = { dispatchEvent() {} };
+    globalThis.window = winMock;
+    globalThis.document = docMock;
     try {
       await fn(ls);
     } finally {
@@ -78,7 +104,11 @@ function withBrowser(fn) {
       else globalThis.localStorage = prevLs;
       if (prevWin === undefined) delete globalThis.window;
       else globalThis.window = prevWin;
+      if (prevDoc === undefined) delete globalThis.document;
+      else globalThis.document = prevDoc;
+      vault.setVaultIdleTimeout(vault.VAULT_IDLE_MS);
       vault.lockVault();
+      vault.closeVaultSync();
     }
   };
 }
@@ -193,6 +223,195 @@ test(
     const loaded = store.loadSettingsBundle().settings;
     assert.equal(loaded.openrouterKey, SECRET);
     assert.equal(loaded.geminiKey, 'AIza-baru');
+  }),
+);
+
+test(
+  'Brankas: kunci otomatis setelah idle dan aktivitas pengguna menunda kunci',
+  withBrowser(async () => {
+    vault.setVaultIdleTimeout(120);
+    await vault.createVault(PASS, { openrouterKey: SECRET });
+    assert.equal(vault.vaultStatus(), 'unlocked');
+    await tunggu(60);
+    assert.equal(vault.vaultStatus(), 'unlocked', 'belum melewati batas idle');
+    winTarget.dispatchEvent(new Event('keydown'));
+    await tunggu(70);
+    assert.equal(vault.vaultStatus(), 'unlocked', 'aktivitas mengatur ulang timer idle');
+    await tunggu(120);
+    assert.equal(vault.vaultStatus(), 'locked', 'idle melewati batas mengunci brankas');
+    assert.deepEqual(vault.getCachedSecrets(), {});
+    assert.equal(vault.getSessionKey(), null);
+  }),
+);
+
+test(
+  'Brankas: kunci otomatis saat tab disembunyikan dan tidak terbuka sendiri',
+  withBrowser(async () => {
+    await vault.createVault(PASS, { openrouterKey: SECRET });
+    assert.equal(vault.vaultStatus(), 'unlocked');
+    visibility = 'hidden';
+    docTarget.dispatchEvent(new Event('visibilitychange'));
+    assert.equal(vault.vaultStatus(), 'locked');
+    assert.deepEqual(vault.getCachedSecrets(), {});
+    visibility = 'visible';
+    docTarget.dispatchEvent(new Event('visibilitychange'));
+    assert.equal(vault.vaultStatus(), 'locked', 'brankas tidak terbuka sendiri saat tab terlihat lagi');
+  }),
+);
+
+test(
+  'Brankas: kunci otomatis tidak memicu pembersih antrean, kunci manual memicunya',
+  withBrowser(async () => {
+    vault.setVaultIdleTimeout(60);
+    let lockCalls = 0;
+    let changeCalls = 0;
+    const offLock = vault.onVaultLock(() => {
+      lockCalls += 1;
+    });
+    const offChange = vault.onVaultChange(() => {
+      changeCalls += 1;
+    });
+    try {
+      await vault.createVault(PASS, { openrouterKey: SECRET });
+      await tunggu(150);
+      assert.equal(vault.vaultStatus(), 'locked');
+      assert.equal(lockCalls, 0, 'kunci otomatis tidak boleh menghapus antrean offline bersama');
+      assert.ok(changeCalls >= 2, 'pendengar perubahan status dipanggil saat buka dan kunci otomatis');
+      await vault.unlockVault(PASS);
+      vault.lockVault();
+      assert.equal(lockCalls, 1, 'kunci manual memicu pembersih antrean');
+    } finally {
+      offLock();
+      offChange();
+    }
+  }),
+);
+
+function kanalSync() {
+  return new BroadcastChannel(vault.VAULT_SYNC_CHANNEL);
+}
+
+function pesanBerikut(ch, filter, timeoutMs = 3000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      ch.removeEventListener('message', onMessage);
+      reject(new Error('Waktu tunggu pesan sinkron habis.'));
+    }, timeoutMs);
+    const onMessage = (event) => {
+      if (!filter(event.data)) return;
+      clearTimeout(timer);
+      ch.removeEventListener('message', onMessage);
+      resolve(event.data);
+    };
+    ch.addEventListener('message', onMessage);
+  });
+}
+
+async function tungguStatus(target) {
+  for (let i = 0; i < 200 && vault.vaultStatus() !== target; i++) await tunggu(10);
+  return vault.vaultStatus();
+}
+
+test(
+  'Brankas: sinkron antar-tab lewat BroadcastChannel (buka, minta, kunci)',
+  withBrowser(async () => {
+    vault.closeVaultSync();
+    vault.initVaultSync();
+    const tabLain = kanalSync();
+    try {
+      const terkumpul = [];
+      const kumpulkan = (event) => {
+        if (event.data?.t === 'unlocked' && event.data.keyName === 'superai.vault.v1') terkumpul.push(event.data);
+      };
+      tabLain.addEventListener('message', kumpulkan);
+      await vault.createVault(PASS, { openrouterKey: SECRET });
+      const blobSekarang = JSON.parse(globalThis.localStorage.getItem('superai.vault.v1'));
+      let paket = null;
+      for (let i = 0; i < 200 && !paket; i++) {
+        paket = terkumpul.find((m) => m.vaultIv === blobSekarang.iv) ?? null;
+        if (!paket) await tunggu(10);
+      }
+      tabLain.removeEventListener('message', kumpulkan);
+      assert.ok(paket, 'paket unlocked untuk brankas yang sekarang diterima');
+      assert.equal(paket.keyName, 'superai.vault.v1');
+      assert.equal(typeof paket.salt, 'string');
+      assert.equal(typeof paket.iter, 'number');
+      assert.equal(typeof paket.iv, 'string');
+      assert.equal(typeof paket.data, 'string');
+      const teks = JSON.stringify(paket);
+      assert.equal(teks.includes(SECRET), false, 'paket sinkron tidak boleh memuat kunci asli');
+      assert.equal(teks.includes(PASS), false, 'paket sinkron tidak boleh memuat frasa sandi');
+
+      // Simulasi tab kedua yang masih terkunci: kunci sesi hilang, lalu paket dari tab pertama dipakai.
+      vault.lockVault();
+      assert.equal(vault.vaultStatus(), 'locked');
+      tabLain.postMessage(paket);
+      assert.equal(await tungguStatus('unlocked'), 'unlocked', 'tab kedua terbuka dari paket tersinkron');
+      assert.deepEqual(vault.getCachedSecrets(), { openrouterKey: SECRET });
+
+      // Tab terkirim yang meminta kunci dibalas dengan paket kunci bersampul.
+      const balasan = pesanBerikut(tabLain, (m) => m?.t === 'unlocked');
+      tabLain.postMessage({ t: 'request', keyName: 'superai.vault.v1' });
+      const paketBalasan = await balasan;
+      assert.ok(paketBalasan.data.length > 10);
+
+      // Tab lain mengunci brankas: tab ini ikut terkunci.
+      tabLain.postMessage({ t: 'locked', keyName: 'superai.vault.v1' });
+      assert.equal(await tungguStatus('locked'), 'locked', 'kunci dari tab lain ikut mengunci tab ini');
+      assert.deepEqual(vault.getCachedSecrets(), {});
+    } finally {
+      tabLain.close();
+      vault.closeVaultSync();
+    }
+  }),
+);
+
+test(
+  'Brankas: sinkron antar-tab lewat event storage bila BroadcastChannel tidak ada',
+  withBrowser(async (ls) => {
+    vault.closeVaultSync();
+    const prevBC = globalThis.BroadcastChannel;
+    const log = [];
+    const asliSet = ls.setItem.bind(ls);
+    ls.setItem = (key, value) => {
+      log.push([key, value]);
+      asliSet(key, value);
+    };
+    delete globalThis.BroadcastChannel;
+    try {
+      vault.initVaultSync();
+      await vault.createVault(PASS, { openrouterKey: SECRET });
+      const blobSekarang = JSON.parse(ls.getItem('superai.vault.v1'));
+      let entri = null;
+      for (let i = 0; i < 200 && !entri; i++) {
+        entri = log.find(([, value]) => {
+          try {
+            const m = JSON.parse(value);
+            return m.t === 'unlocked' && m.vaultIv === blobSekarang.iv;
+          } catch {
+            return false;
+          }
+        });
+        if (!entri) await tunggu(10);
+      }
+      assert.ok(entri, 'paket unlocked dikirim lewat storage fallback');
+      assert.equal(entri[0], 'superai.vault.sync.v1');
+      assert.equal(ls.getItem('superai.vault.sync.v1'), null, 'paket singkat langsung dihapus dari localStorage');
+      assert.equal(entri[1].includes(SECRET), false);
+
+      // Simulasi event storage dari tab lain: tab ini ikut terbuka.
+      vault.lockVault();
+      assert.equal(vault.vaultStatus(), 'locked');
+      const event = new Event('storage');
+      event.key = 'superai.vault.sync.v1';
+      event.newValue = entri[1];
+      winTarget.dispatchEvent(event);
+      assert.equal(await tungguStatus('unlocked'), 'unlocked', 'tab terbuka dari event storage');
+      assert.deepEqual(vault.getCachedSecrets(), { openrouterKey: SECRET });
+    } finally {
+      globalThis.BroadcastChannel = prevBC;
+      vault.closeVaultSync();
+    }
   }),
 );
 
