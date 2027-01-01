@@ -427,3 +427,28 @@ test('Antrean offline: flush item terenkripsi saat brankas terbuka lalu kosong',
     vault.lockVault();
   }
 });
+
+test('Antrean offline: tanpa IndexedDB, antrean tetap terenkripsi (tidak plaintext)', async () => {
+  // Simulasikan IndexedDB tidak tersedia
+  const savedIndexedDB = globalThis.indexedDB;
+  delete globalThis.indexedDB;
+  const ls = new FakeStorage();
+  globalThis.localStorage = ls;
+  const target = new EventTarget();
+  globalThis.window = {
+    addEventListener: (type, fn) => target.addEventListener(type, fn),
+    removeEventListener: (type, fn) => target.removeEventListener(type, fn),
+    dispatchEvent: (event) => target.dispatchEvent(event),
+  };
+  try {
+    await enqueueChat(antrean('x', 'conv-1', 'Data tanpa IndexedDB'));
+    const raw = ls.getItem(OFFLINE_QUEUE_KEY);
+    assert.ok(raw, 'antrean tersimpan');
+    assert.equal(raw.includes('Data tanpa IndexedDB'), false, 'teks pesan tidak boleh tersimpan plaintext');
+    assert.equal(raw.includes('conv-1'), false, 'id percakapan tidak boleh tersimpan plaintext');
+    const blob = JSON.parse(raw);
+    assert.ok(blob.iv && blob.data, 'format terenkripsi memuat iv dan data');
+  } finally {
+    globalThis.indexedDB = savedIndexedDB;
+  }
+});
