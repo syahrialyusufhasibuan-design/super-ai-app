@@ -1,0 +1,4 @@
+#!/bin/sh
+# Tolak push bila nexus-100-source belum sinkron dengan aplikasi utama.
+set -e
+node scripts/sinkron-nexus.mjs --check

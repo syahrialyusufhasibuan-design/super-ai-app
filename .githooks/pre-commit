@@ -1,0 +1,5 @@
+#!/bin/sh
+# Sinkronkan nexus-100-source sebelum setiap commit agar tidak pernah melenceng.
+set -e
+node scripts/sinkron-nexus.mjs
+git add -A nexus-100-source
