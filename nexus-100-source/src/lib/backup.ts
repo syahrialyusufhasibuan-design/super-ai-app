@@ -16,9 +16,15 @@
 import { loadProfiles, type WorkspaceProfile } from './profiles';
 import { loadAllFileWorkspaces, replaceFileWorkspaces, saveFileWorkspace, type StoredWorkspace } from './file-workspace-store';
 import { sanitizeWorkspace, type FileWorkspace, type WorkspaceEntry } from './file-workspace';
+import { stripSecretFields } from './secret-vault';
 
 export const FULL_BACKUP_KIND = 'full-backup';
 export const FULL_BACKUP_VERSION = 1;
+export const BACKUP_MIN_PASSPHRASE = 8;
+export const BACKUP_DEFAULT_ITERATIONS = 210_000;
+const VAULT_KEY = 'superai.vault.v1';
+const SETTINGS_KEY = 'superai.settings.v1';
+const CONVERSATIONS_PREFIX = 'superai.conversations.';
 
 const PROFILES_KEY = 'superai.profiles.v1';
 const ACTIVE_KEY = 'superai.active-profile.v1';
@@ -57,6 +63,37 @@ export interface FullBackup {
   activeProfileId: string;
   keys: Record<string, string>;
   workspaces: Record<string, BackupWorkspace>;
+}
+
+/** Opsi ekspor cadangan. Default menyertakan semua data seperti perilaku lama. */
+export interface FullBackupOptions {
+  /** Frasa sandi untuk mengenkripsi berkas cadangan (AES-GCM 256-bit, PBKDF2-SHA256). */
+  passphrase?: string;
+  /** Sertakan riwayat percakapan dan workspace berkas. Default true. */
+  includeHistory?: boolean;
+  /** Sertakan kunci API (pengaturan rahasia dan brankas). Default true. */
+  includeKeys?: boolean;
+}
+
+/** Berkas cadangan terenkripsi: tidak memuat data atau kunci dalam bentuk terbuka. */
+export interface EncryptedFullBackup {
+  app: 'superai-studio';
+  kind: typeof FULL_BACKUP_KIND;
+  v: typeof FULL_BACKUP_VERSION;
+  encrypted: true;
+  kdf: 'PBKDF2-SHA256';
+  iter: number;
+  salt: string;
+  iv: string;
+  data: string;
+  exportedAt: number;
+}
+
+export interface FullBackupFile {
+  filename: string;
+  content: string;
+  encrypted: boolean;
+  backup: FullBackup;
 }
 
 export interface BackupImportSummary {
@@ -131,24 +168,57 @@ function rebuildWorkspace(raw: unknown): FileWorkspace | null {
   return sanitizeWorkspace({ v: 1, name: data.name, entries, updatedAt: data.updatedAt });
 }
 
-/** Ambil seluruh data perangkat menjadi satu objek cadangan berversi. */
-export async function exportFullBackup(): Promise<FullBackup> {
+function baseStorageKey(key: string): string {
+  const at = key.lastIndexOf('@');
+  return at >= 0 ? key.slice(0, at) : key;
+}
+
+/** Buang kolom kunci rahasia dari nilai pengaturan sebelum masuk cadangan tanpa kunci. */
+function settingsWithoutSecrets(raw: string): string | null {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return raw;
+    return JSON.stringify(stripSecretFields(parsed as Record<string, unknown>));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ambil seluruh data perangkat menjadi satu objek cadangan berversi.
+ * Opsi `includeHistory: false` membuang riwayat percakapan dan workspace berkas;
+ * opsi `includeKeys: false` membuang brankas dan mengosongkan kolom kunci rahasia.
+ */
+export async function exportFullBackup(options: FullBackupOptions = {}): Promise<FullBackup> {
   if (typeof window === 'undefined') throw new Error('Ekspor hanya bisa dijalankan di browser.');
+  const includeHistory = options.includeHistory !== false;
+  const includeKeys = options.includeKeys !== false;
   const profiles = loadProfiles();
   const activeRaw = localStorage.getItem(ACTIVE_KEY) || profiles[0]?.id || 'utama';
   const activeProfileId = profiles.some((p) => p.id === activeRaw) ? activeRaw : profiles[0]?.id || 'utama';
 
   const keys: Record<string, string> = {};
   for (const key of allBackupStorageKeys()) {
+    const base = baseStorageKey(key);
+    if (!includeHistory && base.startsWith(CONVERSATIONS_PREFIX)) continue;
+    if (!includeKeys && base === VAULT_KEY) continue;
     const value = localStorage.getItem(key);
-    if (value != null) keys[key] = value;
+    if (value == null) continue;
+    if (!includeKeys && base === SETTINGS_KEY) {
+      const clean = settingsWithoutSecrets(value);
+      if (clean != null) keys[key] = clean;
+      continue;
+    }
+    keys[key] = value;
   }
 
   let stored: StoredWorkspace[] = [];
-  try {
-    stored = await loadAllFileWorkspaces();
-  } catch {
-    /* IndexedDB tidak tersedia — cadangan tetap berisi localStorage */
+  if (includeHistory) {
+    try {
+      stored = await loadAllFileWorkspaces();
+    } catch {
+      /* IndexedDB tidak tersedia — cadangan tetap berisi localStorage */
+    }
   }
   const workspaces: Record<string, BackupWorkspace> = {};
   for (const { profileId, workspace } of stored) {
@@ -177,6 +247,106 @@ export async function exportFullBackup(): Promise<FullBackup> {
   };
 }
 
+function randomBackupBytes(length: number): Uint8Array {
+  const bytes = new Uint8Array(length);
+  globalThis.crypto.getRandomValues(bytes);
+  return bytes;
+}
+
+async function deriveBackupKey(passphrase: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
+  const base = await globalThis.crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  return globalThis.crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: salt as BufferSource, iterations, hash: 'SHA-256' },
+    base,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
+/** Enkripsi objek cadangan lengkap menjadi berkas bersampul (frasa sandi tidak disimpan). */
+export async function encryptFullBackup(backup: FullBackup, passphrase: string, iterations = BACKUP_DEFAULT_ITERATIONS): Promise<EncryptedFullBackup> {
+  const value = typeof passphrase === 'string' ? passphrase : '';
+  if (value.length < BACKUP_MIN_PASSPHRASE) throw new Error(`Frasa sandi cadangan minimal ${BACKUP_MIN_PASSPHRASE} karakter.`);
+  const salt = randomBackupBytes(16);
+  const key = await deriveBackupKey(value, salt, iterations);
+  const iv = randomBackupBytes(12);
+  const plain = new TextEncoder().encode(JSON.stringify(backup));
+  const cipher = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, key, plain as BufferSource);
+  return {
+    app: 'superai-studio',
+    kind: FULL_BACKUP_KIND,
+    v: FULL_BACKUP_VERSION,
+    encrypted: true,
+    kdf: 'PBKDF2-SHA256',
+    iter: iterations,
+    salt: bytesToBase64(salt),
+    iv: bytesToBase64(iv),
+    data: bytesToBase64(new Uint8Array(cipher)),
+    exportedAt: backup.exportedAt,
+  };
+}
+
+function encryptedEnvelope(value: unknown): EncryptedFullBackup | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const b = value as Record<string, unknown>;
+  if (b.encrypted !== true || b.app !== 'superai-studio' || b.kind !== FULL_BACKUP_KIND || b.v !== FULL_BACKUP_VERSION) return null;
+  if (b.kdf !== 'PBKDF2-SHA256') return null;
+  if (typeof b.iter !== 'number' || !Number.isFinite(b.iter) || b.iter < 10_000 || b.iter > 2_000_000) return null;
+  if (typeof b.salt !== 'string' || !b.salt || typeof b.iv !== 'string' || !b.iv || typeof b.data !== 'string' || !b.data) return null;
+  return b as unknown as EncryptedFullBackup;
+}
+
+function looksEncryptedBackup(value: unknown): boolean {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value) && (value as Record<string, unknown>).encrypted === true);
+}
+
+async function decryptBackupEnvelope(envelope: EncryptedFullBackup, passphrase: string): Promise<FullBackup> {
+  const salt = base64ToBytes(envelope.salt);
+  const key = await deriveBackupKey(passphrase, salt as Uint8Array, envelope.iter);
+  let plain: ArrayBuffer;
+  try {
+    plain = await globalThis.crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: base64ToBytes(envelope.iv) as BufferSource },
+      key,
+      base64ToBytes(envelope.data) as BufferSource,
+    );
+  } catch {
+    throw new Error('Frasa sandi cadangan salah atau berkas rusak.');
+  }
+  return parseFullBackup(new TextDecoder().decode(plain));
+}
+
+/** Baca berkas cadangan lengkap, termasuk berkas terenkripsi yang dibuka dengan frasa sandi. */
+export async function parseFullBackupFile(text: string, passphrase = ''): Promise<FullBackup> {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('Berkas bukan JSON yang valid.');
+  }
+  if (looksEncryptedBackup(data)) {
+    const envelope = encryptedEnvelope(data);
+    if (!envelope) throw new Error('Berkas cadangan terenkripsi rusak atau tidak dikenali.');
+    if (!passphrase) throw new Error('Cadangan ini terenkripsi. Masukkan frasa sandi cadangan untuk membukanya.');
+    return decryptBackupEnvelope(envelope, passphrase);
+  }
+  return parseFullBackup(text);
+}
+
+/** Siapkan berkas cadangan siap unduh: opsional dienkripsi dan/atau tanpa riwayat/kunci. */
+export async function buildFullBackupFile(options: FullBackupOptions = {}): Promise<FullBackupFile> {
+  const backup = await exportFullBackup({ includeHistory: options.includeHistory, includeKeys: options.includeKeys });
+  const encrypted = typeof options.passphrase === 'string' && options.passphrase.length > 0;
+  const payload = encrypted ? await encryptFullBackup(backup, options.passphrase as string) : backup;
+  return {
+    filename: fullBackupFileName(new Date(), encrypted),
+    content: JSON.stringify(payload, null, 2),
+    encrypted,
+    backup,
+  };
+}
+
 /** Baca dan validasi berkas cadangan lengkap. Melempar pesan yang jelas untuk berkas/versi salah. */
 export function parseFullBackup(text: string): FullBackup {
   let data: unknown;
@@ -192,6 +362,9 @@ export function parseFullBackup(text: string): FullBackup {
     throw new Error('Ini cadangan satu profil. Pakai tombol "Impor profil" di bagian Cadangan profil, bukan cadangan lengkap.');
   }
   if (obj.kind !== FULL_BACKUP_KIND) throw new Error('Berkas bukan cadangan lengkap SuperAI Studio.');
+  if (obj.encrypted === true) {
+    throw new Error('Cadangan ini terenkripsi. Gunakan parseFullBackupFile dengan frasa sandi cadangan untuk membukanya.');
+  }
   const version = obj.v;
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) throw new Error('Versi cadangan tidak dikenali.');
   if (version > FULL_BACKUP_VERSION) {
@@ -294,9 +467,9 @@ function backupFromWorkspaces(workspaces: Record<string, BackupWorkspace>): Stor
   }));
 }
 
-export function fullBackupFileName(now = new Date()): string {
+export function fullBackupFileName(now = new Date(), encrypted = false): string {
   const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  return `superai-cadangan-penuh-${stamp}.json`;
+  return `superai-cadangan-penuh-${stamp}${encrypted ? '-terenkripsi' : ''}.json`;
 }
 
 function newProfileId(taken: Set<string>): string {

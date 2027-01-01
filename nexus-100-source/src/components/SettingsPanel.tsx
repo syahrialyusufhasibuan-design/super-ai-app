@@ -16,7 +16,7 @@ import {
 } from '@/lib/secret-vault';
 import { OFFLINE_MODE_EVENT } from '@/lib/offline-strict';
 import { createProfile, exportProfileData, importProfileData, loadProfiles, ownsWorkspaceKey, type WorkspaceProfile } from '@/lib/profiles';
-import { exportFullBackup, parseFullBackup, importFullBackup, fullBackupFileName } from '@/lib/backup';
+import { BACKUP_MIN_PASSPHRASE, buildFullBackupFile, importFullBackup, parseFullBackupFile } from '@/lib/backup';
 import { LS_BUDGET, formatBytes, measureStorage, type StorageMeter } from '@/lib/storage-meter';
 import { MODEL_SLOTS } from '@/lib/modes';
 import { ANTHROPIC_DEFAULT_MODEL, ANTHROPIC_MODELS, normalizeAnthropicModel } from '@/lib/anthropic-models';
@@ -91,6 +91,9 @@ export default function SettingsPanel({ settings, onUpdate, profileId, onProfile
   const [fullBusy, setFullBusy] = useState(false);
   const [fullNote, setFullNote] = useState('');
   const [fullError, setFullError] = useState('');
+  const [fullPass, setFullPass] = useState('');
+  const [fullIncludeKeys, setFullIncludeKeys] = useState(true);
+  const [fullIncludeHistory, setFullIncludeHistory] = useState(true);
   const [memory, setMemory] = useState<AgentMemory | null>(null);
   const [memIndex, setMemIndex] = useState('');
   const [memTitle, setMemTitle] = useState('');
@@ -572,6 +575,44 @@ export default function SettingsPanel({ settings, onUpdate, profileId, onProfile
               Satu berkas JSON (format v1) berisi semua profil, percakapan, pengaturan, kunci API, proyek Studio Aplikasi, Qoder Agent,
               artefak, galeri, memori agen, dan workspace File & Folder (termasuk berkas biner dalam base64). Dipakai untuk pindah perangkat atau pemulihan bencana.
             </p>
+            <p data-testid="full-backup-warning" className="mb-3 rounded-lg border border-amber-400/40 bg-amber-500/10 p-2.5 text-[11px] leading-relaxed text-amber-200">
+              PERINGATAN: tanpa frasa sandi, berkas cadangan berisi seluruh data pribadi dan kunci API dalam bentuk TERBUKA. Siapa pun yang memegang
+              berkas itu bisa membaca kuncinya. Isi frasa sandi untuk mengenkripsi berkas, atau matikan opsi kunci API/riwayat di bawah.
+            </p>
+            <div className="mb-3 grid gap-2 sm:grid-cols-2">
+              <input
+                data-testid="full-backup-passphrase"
+                type="password"
+                value={fullPass}
+                onChange={(e) => setFullPass(e.target.value)}
+                placeholder={`Frasa sandi cadangan (opsional, min. ${BACKUP_MIN_PASSPHRASE} karakter)`}
+                aria-label="Frasa sandi cadangan lengkap"
+                className="input !py-1.5 text-xs"
+                spellCheck={false}
+              />
+              <div className="flex flex-col justify-center gap-1 text-[11px] text-zinc-300">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    data-testid="full-backup-keys"
+                    checked={fullIncludeKeys}
+                    onChange={(e) => setFullIncludeKeys(e.target.checked)}
+                    className="accent-emerald-400"
+                  />
+                  Sertakan kunci API dan brankas
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    data-testid="full-backup-history"
+                    checked={fullIncludeHistory}
+                    onChange={(e) => setFullIncludeHistory(e.target.checked)}
+                    className="accent-emerald-400"
+                  />
+                  Sertakan riwayat percakapan dan workspace berkas
+                </label>
+              </div>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 disabled={fullBusy}
@@ -580,10 +621,18 @@ export default function SettingsPanel({ settings, onUpdate, profileId, onProfile
                   setFullNote('');
                   setFullError('');
                   try {
-                    const data = await exportFullBackup();
-                    const bytes = new TextEncoder().encode(JSON.stringify(data));
-                    download(fullBackupFileName(), JSON.stringify(data, null, 2), 'application/json');
-                    setFullNote(`Cadangan lengkap diekspor: ${data.source.profiles} profil, ${data.source.keys} pos, ${data.source.workspaces} workspace. Berkas ${formatBytes(bytes.length)}.`);
+                    const result = await buildFullBackupFile({
+                      passphrase: fullPass || undefined,
+                      includeHistory: fullIncludeHistory,
+                      includeKeys: fullIncludeKeys,
+                    });
+                    const bytes = new TextEncoder().encode(result.content);
+                    download(result.filename, result.content, 'application/json');
+                    setFullNote(
+                      `Cadangan lengkap diekspor: ${result.backup.source.profiles} profil, ${result.backup.source.keys} pos, ${result.backup.source.workspaces} workspace. Berkas ${formatBytes(bytes.length)}. ` +
+                        (result.encrypted ? 'Terenkripsi dengan frasa sandi.' : 'TIDAK terenkripsi — berisi data terbuka, simpan di tempat aman.'),
+                    );
+                    setFullPass('');
                   } catch (err) {
                     setFullError(err instanceof Error ? err.message : 'Ekspor gagal.');
                   } finally {
@@ -608,9 +657,10 @@ export default function SettingsPanel({ settings, onUpdate, profileId, onProfile
                     setFullNote('');
                     setFullError('');
                     try {
-                      const parsed = parseFullBackup(await file.text());
+                      const parsed = await parseFullBackupFile(await file.text(), fullPass);
                       const res = await importFullBackup(parsed, 'merge');
                       setProfiles(loadProfiles());
+                      setFullPass('');
                       setFullNote(`Impor gabung selesai: ${res.profiles.length} profil baru, ${res.keys} pos, ${res.workspaces} workspace. Profil lama tetap utuh.`);
                       if (res.firstProfileId) onProfileChange?.(res.firstProfileId);
                     } catch (err) {
@@ -635,7 +685,8 @@ export default function SettingsPanel({ settings, onUpdate, profileId, onProfile
                     setFullNote('');
                     setFullError('');
                     try {
-                      const parsed = parseFullBackup(await file.text());
+                      const parsed = await parseFullBackupFile(await file.text(), fullPass);
+                      setFullPass('');
                       if (!window.confirm(`Ganti SEMUA data di perangkat ini dengan cadangan (${parsed.source.profiles} profil, ${parsed.source.keys} pos, ${parsed.source.workspaces} workspace)? Data yang ada sekarang akan ditimpa.`)) {
                         setFullBusy(false);
                         return;
