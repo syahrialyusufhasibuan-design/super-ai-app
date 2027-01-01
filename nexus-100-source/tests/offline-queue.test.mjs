@@ -83,39 +83,39 @@ function antrean(id, conversationId = 'conv-1', text = 'Halo') {
   };
 }
 
-test('Antrean offline: permintaan disimpan berurutan dan bisa dibaca per percakapan', () => {
+test('Antrean offline: permintaan disimpan berurutan dan bisa dibaca per percakapan', async () => {
   pasangLingkungan();
-  assert.equal(enqueueChat(antrean('a', 'conv-1', 'Pertama')), true);
-  assert.equal(enqueueChat(antrean('b', 'conv-2', 'Kedua')), true);
-  assert.equal(enqueueChat(antrean('c', 'conv-1', 'Ketiga')), true);
+  assert.equal(await enqueueChat(antrean('a', 'conv-1', 'Pertama')), true);
+  assert.equal(await enqueueChat(antrean('b', 'conv-2', 'Kedua')), true);
+  assert.equal(await enqueueChat(antrean('c', 'conv-1', 'Ketiga')), true);
 
-  const semua = loadOfflineQueue();
+  const semua = await loadOfflineQueue();
   assert.deepEqual(semua.map((x) => x.id), ['a', 'b', 'c']);
   assert.equal(semua[0].body.messages[0].content, 'Pertama');
-  assert.deepEqual(queuedForConversation('conv-1').map((x) => x.id), ['a', 'c']);
+  assert.deepEqual((await queuedForConversation('conv-1')).map((x) => x.id), ['a', 'c']);
   assert.equal(JSON.parse(globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY)).length, 3);
 
-  removeQueuedChat('b');
-  assert.deepEqual(loadOfflineQueue().map((x) => x.id), ['a', 'c']);
+  await removeQueuedChat('b');
+  assert.deepEqual((await loadOfflineQueue()).map((x) => x.id), ['a', 'c']);
 });
 
-test('Antrean offline: data rusak di penyimpanan tidak memblokir antrean', () => {
+test('Antrean offline: data rusak di penyimpanan tidak memblokir antrean', async () => {
   pasangLingkungan();
   globalThis.localStorage.setItem(OFFLINE_QUEUE_KEY, 'bukan json');
-  assert.deepEqual(loadOfflineQueue(), []);
+  assert.deepEqual(await loadOfflineQueue(), []);
   globalThis.localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify([{ id: 'rusak' }, antrean('baik')]));
-  assert.deepEqual(loadOfflineQueue().map((x) => x.id), ['baik']);
+  assert.deepEqual((await loadOfflineQueue()).map((x) => x.id), ['baik']);
 });
 
-test('Antrean offline: perubahan antrean memberi tahu pendengar dan menyimpan ke localStorage', () => {
+test('Antrean offline: perubahan antrean memberi tahu pendengar dan menyimpan ke localStorage', async () => {
   const target = pasangLingkungan();
   let dipanggil = 0;
   const lepas = subscribeOfflineQueue(() => {
     dipanggil += 1;
   });
-  enqueueChat(antrean('a'));
+  await enqueueChat(antrean('a'));
   assert.equal(dipanggil >= 1, true);
-  assert.equal(loadOfflineQueue().length, 1);
+  assert.equal((await loadOfflineQueue()).length, 1);
   lepas();
   globalThis.window.dispatchEvent(new Event('superai:offline-queue'));
   const sesudahLepas = dipanggil;
@@ -125,8 +125,8 @@ test('Antrean offline: perubahan antrean memberi tahu pendengar dan menyimpan ke
 
 test('Antrean offline: flush mengirim semua item berurutan lalu mengosongkan antrean', async () => {
   pasangLingkungan();
-  enqueueChat(antrean('a'));
-  enqueueChat(antrean('b'));
+  await enqueueChat(antrean('a'));
+  await enqueueChat(antrean('b'));
 
   const dikirim = [];
   const hasil = await flushOfflineQueue(async (item) => {
@@ -136,14 +136,14 @@ test('Antrean offline: flush mengirim semua item berurutan lalu mengosongkan ant
 
   assert.deepEqual(dikirim, ['a', 'b']);
   assert.deepEqual(hasil, { sent: 2, failed: 0, remaining: 0 });
-  assert.deepEqual(loadOfflineQueue(), []);
+  assert.deepEqual(await loadOfflineQueue(), []);
   assert.equal(globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY), null);
 });
 
 test('Antrean offline: ganggu koneksi menahan item dan sisa antrean untuk percobaan berikutnya', async () => {
   pasangLingkungan();
-  enqueueChat(antrean('a'));
-  enqueueChat(antrean('b'));
+  await enqueueChat(antrean('a'));
+  await enqueueChat(antrean('b'));
 
   const dikirim = [];
   const gagal = await flushOfflineQueue(async (item) => {
@@ -153,7 +153,7 @@ test('Antrean offline: ganggu koneksi menahan item dan sisa antrean untuk percob
 
   assert.deepEqual(dikirim, ['a'], 'item kedua tidak dicoba setelah koneksi putus');
   assert.deepEqual(gagal, { sent: 0, failed: 0, remaining: 2 });
-  assert.deepEqual(loadOfflineQueue().map((x) => x.id), ['a', 'b']);
+  assert.deepEqual((await loadOfflineQueue()).map((x) => x.id), ['a', 'b']);
 
   // Saat koneksi kembali, kedua item terkirim berurutan.
   const pulih = [];
@@ -163,12 +163,12 @@ test('Antrean offline: ganggu koneksi menahan item dan sisa antrean untuk percob
   });
   assert.deepEqual(pulih, ['a', 'b']);
   assert.deepEqual(hasil, { sent: 2, failed: 0, remaining: 0 });
-  assert.deepEqual(loadOfflineQueue(), []);
+  assert.deepEqual(await loadOfflineQueue(), []);
 });
 
 test('Antrean offline: saat offline tidak ada yang dikirim, antrean tetap utuh', async () => {
   pasangLingkungan();
-  enqueueChat(antrean('a'));
+  await enqueueChat(antrean('a'));
 
   let dipanggil = 0;
   const hasil = await flushOfflineQueue(
@@ -181,13 +181,13 @@ test('Antrean offline: saat offline tidak ada yang dikirim, antrean tetap utuh',
 
   assert.equal(dipanggil, 0);
   assert.deepEqual(hasil, { sent: 0, failed: 0, remaining: 1 });
-  assert.deepEqual(loadOfflineQueue().map((x) => x.id), ['a']);
+  assert.deepEqual((await loadOfflineQueue()).map((x) => x.id), ['a']);
 });
 
 test('Antrean offline: galat permanen membuang item tanpa menahan item lain', async () => {
   pasangLingkungan();
-  enqueueChat(antrean('a'));
-  enqueueChat(antrean('b'));
+  await enqueueChat(antrean('a'));
+  await enqueueChat(antrean('b'));
 
   const dikirim = [];
   const hasil = await flushOfflineQueue(async (item) => {
@@ -198,12 +198,12 @@ test('Antrean offline: galat permanen membuang item tanpa menahan item lain', as
 
   assert.deepEqual(dikirim, ['a', 'b']);
   assert.deepEqual(hasil, { sent: 1, failed: 1, remaining: 0 });
-  assert.deepEqual(loadOfflineQueue(), []);
+  assert.deepEqual(await loadOfflineQueue(), []);
 });
 
 test('Antrean offline: dua flush bersamaan tidak mengirim item yang sama dua kali', async () => {
   pasangLingkungan();
-  enqueueChat(antrean('a'));
+  await enqueueChat(antrean('a'));
 
   let selesai;
   const tunda = new Promise((resolve) => {
@@ -218,11 +218,63 @@ test('Antrean offline: dua flush bersamaan tidak mengirim item yang sama dua kal
 
   const pertama = flushOfflineQueue(sender);
   const kedua = flushOfflineQueue(sender);
-  await Promise.resolve();
+  // Tunggu sampai flush pertama benar-benar memanggil pengirim (beberapa microtask karena API async).
+  for (let i = 0; i < 10 && dikirim.length === 0; i++) await Promise.resolve();
   assert.deepEqual(dikirim, ['a'], 'flush kedua harus dilewati selama flush pertama berjalan');
   selesai();
   const [hasilPertama, hasilKedua] = await Promise.all([pertama, kedua]);
   assert.deepEqual(hasilPertama, { sent: 1, failed: 0, remaining: 0 });
   assert.equal(hasilKedua.sent, 0);
-  assert.deepEqual(loadOfflineQueue(), []);
+  assert.deepEqual(await loadOfflineQueue(), []);
+});
+
+const vault = await import('../src/lib/secret-vault.ts');
+
+test('Antrean offline: saat brankas terbuka, isi antrean dienkripsi dan tidak memuat teks asli', async () => {
+  pasangLingkungan();
+  try {
+    await vault.createVault('frasa-sandi-uji-panjang', { openrouterKey: 'sk-rahasia' });
+    await enqueueChat(antrean('a', 'conv-1', 'Pesan rahasia offline'));
+    const raw = globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY);
+    assert.ok(raw, 'antrean tersimpan');
+    assert.equal(raw.includes('Pesan rahasia offline'), false, 'teks pesan tidak boleh tersimpan plaintext');
+    assert.equal(raw.includes('conv-1'), false, 'id percakapan tidak boleh tersimpan plaintext');
+    const blob = JSON.parse(raw);
+    assert.ok(blob.iv && blob.data, 'format terenkripsi memuat iv dan data');
+    const list = await loadOfflineQueue();
+    assert.equal(list.length, 1);
+    assert.equal(list[0].body.messages[0].content, 'Pesan rahasia offline');
+  } finally {
+    vault.lockVault();
+  }
+});
+
+test('Antrean offline: mengunci brankas membersihkan antrean yang menunggu', async () => {
+  pasangLingkungan();
+  await vault.createVault('frasa-sandi-uji-panjang', { openrouterKey: 'sk-rahasia' });
+  await enqueueChat(antrean('a', 'conv-1', 'Menunggu dikirim'));
+  assert.ok(globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY));
+
+  vault.lockVault();
+  assert.equal(globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY), null, 'antrean harus dihapus saat brankas dikunci');
+  assert.deepEqual(await loadOfflineQueue(), []);
+});
+
+test('Antrean offline: flush item terenkripsi saat brankas terbuka lalu kosong', async () => {
+  pasangLingkungan();
+  try {
+    await vault.createVault('frasa-sandi-uji-panjang', { openrouterKey: 'sk-rahasia' });
+    await enqueueChat(antrean('a', 'conv-1', 'Satu'));
+    await enqueueChat(antrean('b', 'conv-1', 'Dua'));
+    const dikirim = [];
+    const hasil = await flushOfflineQueue(async (item) => {
+      dikirim.push(item.body.messages[0].content);
+      return { ok: true, text: 'ok' };
+    });
+    assert.deepEqual(dikirim, ['Satu', 'Dua']);
+    assert.deepEqual(hasil, { sent: 2, failed: 0, remaining: 0 });
+    assert.equal(globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY), null);
+  } finally {
+    vault.lockVault();
+  }
 });

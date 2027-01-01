@@ -44,6 +44,16 @@ interface VaultSession {
 let session: VaultSession | null = null;
 let sessionSecrets: SecretMap = {};
 let writeChain: Promise<void> = Promise.resolve();
+const vaultLockListeners: Array<() => void> = [];
+
+/** Daftarkan pendengar yang dipanggil saat brankas dikunci (mis. untuk membersihkan antrean offline). */
+export function onVaultLock(cb: () => void): () => void {
+  vaultLockListeners.push(cb);
+  return () => {
+    const i = vaultLockListeners.indexOf(cb);
+    if (i >= 0) vaultLockListeners.splice(i, 1);
+  };
+}
 
 export function isSecretSettingKey(key: string): key is SecretSettingKey {
   return (SECRET_SETTING_KEYS as readonly string[]).includes(key);
@@ -255,6 +265,13 @@ export async function unlockVault(passphrase: string): Promise<SecretMap> {
 export function lockVault(): void {
   session = null;
   sessionSecrets = {};
+  for (const cb of [...vaultLockListeners]) {
+    try {
+      cb();
+    } catch {
+      /* abaikan */
+    }
+  }
 }
 
 /** Hapus brankas terenkripsi beserta kunci rahasianya dari perangkat. */
@@ -314,6 +331,11 @@ export function flushVaultWrites(): Promise<void> {
   return writeChain.catch(() => undefined);
 }
 
-export function hasPlaintextSecrets(settings: Record<string, unknown>): boolean {
+/** Kunci sesi CryptoKey yang aktif bila brankas terbuka. */
+export function getSessionKey(): CryptoKey | null {
+  return session?.key ?? null;
+}
+
+function hasPlaintextSecrets(settings: Record<string, unknown>): boolean {
   return Object.keys(collectSecrets(settings)).length > 0;
 }

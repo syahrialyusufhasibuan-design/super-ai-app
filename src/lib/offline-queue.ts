@@ -1,4 +1,5 @@
 import type { ChatRequest, Source } from './types';
+import { getSessionKey, onVaultLock } from './secret-vault';
 
 /**
  * Antrean permintaan chat saat offline.
@@ -6,9 +7,13 @@ import type { ChatRequest, Source } from './types';
  * Permintaan yang dibuat tanpa koneksi disimpan di localStorage (perangkat) lalu dikirim
  * otomatis ketika koneksi kembali. Modul ini tidak bergantung pada React sehingga aman
  * dipakai di peramban maupun diuji langsung dengan Node.
+ *
+ * Bila brankas kunci API terbuka, isi antrean dienkripsi dengan kunci sesi brankas (AES-GCM).
+ * Bila brankas dikunci, antrean dibersihkan otomatis.
  */
 
 export const OFFLINE_QUEUE_KEY = 'superai.offline-queue.v1';
+
 /** Event internal agar panel chat memperbarui tampilan antrean di tab yang sama. */
 export const OFFLINE_QUEUE_EVENT = 'superai:offline-queue';
 
@@ -47,60 +52,154 @@ function notify(): void {
   }
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function encryptList(list: QueuedChat[], key: CryptoKey): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12)) as Uint8Array<ArrayBuffer>;
+  const plaintext = new TextEncoder().encode(JSON.stringify(list));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
+  return JSON.stringify({ v: 1, iv: bytesToBase64(iv), data: bytesToBase64(new Uint8Array(ct)) });
+}
+
+async function decryptList(raw: string, key: CryptoKey): Promise<QueuedChat[] | null> {
+  try {
+    const obj = JSON.parse(raw);
+    if (!obj || typeof obj !== 'object' || !obj.iv || !obj.data) return null;
+    const iv = base64ToBytes(obj.iv) as Uint8Array<ArrayBuffer>;
+    const ct = base64ToBytes(obj.data) as Uint8Array<ArrayBuffer>;
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+    const parsed = JSON.parse(new TextDecoder().decode(pt));
+    if (!Array.isArray(parsed)) return null;
+    return parsed as QueuedChat[];
+  } catch {
+    return null;
+  }
+}
+
+function isEncryptedBlob(raw: string): boolean {
+  try {
+    const obj = JSON.parse(raw);
+    return Boolean(obj && typeof obj === 'object' && obj.iv && obj.data);
+  } catch {
+    return false;
+  }
+}
+
 /** Baca seluruh antrean; entri rusak dilewati agar satu data cacat tidak memblokir antrean. */
-export function loadOfflineQueue(): QueuedChat[] {
+export async function loadOfflineQueue(): Promise<QueuedChat[]> {
   const store = storage();
   if (!store) return [];
   try {
     const raw = store.getItem(OFFLINE_QUEUE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
+    const key = getSessionKey();
+    let parsed: unknown = null;
+    if (key) {
+      const dec = await decryptList(raw, key);
+      if (dec) parsed = dec;
+      else {
+        // Mungkin data lama plaintext; coba parse langsung.
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          return [];
+        }
+      }
+    } else {
+      // Brankas terkunci: coba parse plaintext; jika terenkripsi, bersihkan.
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        store.removeItem(OFFLINE_QUEUE_KEY);
+        return [];
+      }
+      if (!Array.isArray(parsed) && isEncryptedBlob(raw)) {
+        store.removeItem(OFFLINE_QUEUE_KEY);
+        return [];
+      }
+    }
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
+    return (parsed as unknown[]).filter(
       (item): item is QueuedChat =>
         Boolean(item) &&
-        typeof item.id === 'string' &&
-        typeof item.conversationId === 'string' &&
-        typeof item.createdAt === 'number' &&
-        Boolean(item.body) &&
-        typeof item.body === 'object' &&
-        Array.isArray(item.body?.messages),
+        typeof item === 'object' &&
+        typeof (item as QueuedChat).id === 'string' &&
+        typeof (item as QueuedChat).conversationId === 'string' &&
+        typeof (item as QueuedChat).createdAt === 'number' &&
+        Boolean((item as QueuedChat).body) &&
+        typeof (item as QueuedChat).body === 'object' &&
+        Array.isArray((item as QueuedChat).body?.messages),
     );
   } catch {
     return [];
   }
 }
 
-function saveOfflineQueue(list: QueuedChat[]): boolean {
+async function saveOfflineQueue(list: QueuedChat[]): Promise<boolean> {
   const store = storage();
   if (!store) return false;
   try {
     if (!list.length) store.removeItem(OFFLINE_QUEUE_KEY);
-    else store.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(list));
+    else {
+      const key = getSessionKey();
+      if (key) {
+        store.setItem(OFFLINE_QUEUE_KEY, await encryptList(list, key));
+      } else {
+        store.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(list));
+      }
+    }
     return true;
   } catch {
     return false;
   }
 }
 
-export function enqueueChat(item: QueuedChat): boolean {
-  const list = loadOfflineQueue();
+export async function enqueueChat(item: QueuedChat): Promise<boolean> {
+  const list = await loadOfflineQueue();
   if (list.some((x) => x.id === item.id)) return true;
-  const ok = saveOfflineQueue([...list, item]);
+  const ok = await saveOfflineQueue([...list, item]);
   if (ok) notify();
   return ok;
 }
 
-export function removeQueuedChat(id: string): void {
-  const list = loadOfflineQueue();
+export async function removeQueuedChat(id: string): Promise<void> {
+  const list = await loadOfflineQueue();
   const next = list.filter((x) => x.id !== id);
   if (next.length === list.length) return;
-  if (saveOfflineQueue(next)) notify();
+  if (await saveOfflineQueue(next)) notify();
 }
 
-export function queuedForConversation(conversationId: string): QueuedChat[] {
-  return loadOfflineQueue().filter((x) => x.conversationId === conversationId);
+export async function queuedForConversation(conversationId: string): Promise<QueuedChat[]> {
+  const list = await loadOfflineQueue();
+  return list.filter((x) => x.conversationId === conversationId);
 }
+
+/** Bersihkan antrean (dipanggil saat brankas dikunci). */
+export function clearOfflineQueue(): void {
+  const store = storage();
+  try {
+    store?.removeItem(OFFLINE_QUEUE_KEY);
+  } catch {
+    /* abaikan */
+  }
+  notify();
+}
+
+// Bersihkan antrean otomatis saat brankas dikunci.
+onVaultLock(() => {
+  clearOfflineQueue();
+});
 
 /** Berlangganan perubahan antrean (tab yang sama) dan perubahan dari tab lain. */
 export function subscribeOfflineQueue(listener: () => void): () => void {
@@ -134,17 +233,17 @@ export async function flushOfflineQueue(
 ): Promise<FlushSummary> {
   const online = opts?.isOnline ?? (() => typeof navigator === 'undefined' || navigator.onLine !== false);
   if (flushing || !online()) {
-    return { sent: 0, failed: 0, remaining: loadOfflineQueue().length };
+    return { sent: 0, failed: 0, remaining: (await loadOfflineQueue()).length };
   }
   flushing = true;
   let sent = 0;
   let failed = 0;
   try {
-    const snapshot = loadOfflineQueue();
+    const snapshot = await loadOfflineQueue();
     for (const item of snapshot) {
       if (!online()) break;
       // Bisa saja item sudah dihapus (mis. percakapan dihapus) saat menunggu sebelumnya.
-      if (!loadOfflineQueue().some((x) => x.id === item.id)) continue;
+      if (!(await loadOfflineQueue()).some((x) => x.id === item.id)) continue;
       let result: OfflineSendResult;
       try {
         result = await send(item);
@@ -152,18 +251,18 @@ export async function flushOfflineQueue(
         result = { ok: false, network: true, error: e instanceof Error ? e.message : String(e) };
       }
       if (result.ok) {
-        removeQueuedChat(item.id);
+        await removeQueuedChat(item.id);
         sent += 1;
       } else if (result.network) {
         // Koneksi putus lagi di tengah pengiriman: hentikan, sisa antrean menunggu online berikutnya.
         break;
       } else {
-        removeQueuedChat(item.id);
+        await removeQueuedChat(item.id);
         failed += 1;
       }
     }
   } finally {
     flushing = false;
   }
-  return { sent, failed, remaining: loadOfflineQueue().length };
+  return { sent, failed, remaining: (await loadOfflineQueue()).length };
 }

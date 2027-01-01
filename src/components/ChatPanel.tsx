@@ -134,9 +134,11 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
 
   // Antrean offline: tampilkan jumlah permintaan percakapan ini yang menunggu dikirim.
   useEffect(() => {
-    const sync = () => setQueuedCount(queuedForConversation(conv.id).length);
-    sync();
-    return subscribeOfflineQueue(sync);
+    const sync = async () => setQueuedCount((await queuedForConversation(conv.id)).length);
+    void sync();
+    return subscribeOfflineQueue(() => {
+      void sync();
+    });
   }, [conv.id]);
 
   // Prompt bawaan dari dasbor: isi textarea (dan mode-nya bila masih di panel chat), lalu minta induk melupakannya.
@@ -185,8 +187,8 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
   }), [mode, settings, useSearch]);
 
   /** Simpan permintaan ke antrean offline agar dikirim otomatis saat koneksi kembali. */
-  const queueOffline = useCallback((history: UIMessage[]): boolean => {
-    const ok = enqueueChat({ id: uid(), conversationId: conv.id, body: requestBody(history), createdAt: Date.now() });
+  const queueOffline = useCallback(async (history: UIMessage[]): Promise<boolean> => {
+    const ok = await enqueueChat({ id: uid(), conversationId: conv.id, body: requestBody(history), createdAt: Date.now() });
     if (!ok) setError('Permintaan tidak bisa diantrekan: penyimpanan peramban penuh atau diblokir.');
     return ok;
   }, [conv.id, requestBody]);
@@ -261,7 +263,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
       if ((e as Error)?.name !== 'AbortError') {
         const offline = typeof navigator !== 'undefined' && navigator.onLine === false && !isStrictOffline();
         // Koneksi putus tepat saat mengirim: antrekan permintaan agar berjalan otomatis nanti.
-        if (offline && !acc) queueOffline(history);
+        if (offline && !acc) await queueOffline(history);
         else setError(e instanceof Error ? e.message : 'Koneksi ke AI terputus.');
       }
     } finally {
@@ -335,7 +337,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     setDraft('');
     setAttachments([]);
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      queueOffline(history);
+      await queueOffline(history);
       return;
     }
     await run(history);

@@ -102,3 +102,47 @@ test('Mode offline ketat: tidak ada panggilan jaringan dan chat menolak kirim', 
 
   expect(errors).toEqual([]);
 });
+
+test('Antrean offline terenkripsi: tersimpan terenkripsi saat brankas terbuka dan terhapus saat brankas dikunci', async ({ page, context }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const PROMPT = 'Pesan rahasia antrean terenkripsi.';
+
+  await page.goto(`${BASE}/?tab=settings`, { waitUntil: 'networkidle' });
+  await expect(page.getByTestId('vault-card')).toBeVisible();
+
+  // Buat brankas agar kunci sesi tersedia.
+  await page.getByTestId('vault-passphrase').fill(PASS);
+  await page.getByTestId('vault-confirm').fill(PASS);
+  await page.getByTestId('vault-create').click();
+  await expect(page.getByTestId('vault-status')).toHaveText('Terbuka');
+
+  // Pindah ke Chat Utama tanpa memuat ulang agar brankas tetap terbuka.
+  await page.getByRole('button', { name: /Chat & Agen/ }).first().click();
+  const input = page.getByPlaceholder('Tanya apa pun. Enter kirim, Shift+Enter baris baru.');
+  await input.waitFor({ timeout: 15000 });
+
+  await context.setOffline(true);
+  await input.fill(PROMPT);
+  await page.getByRole('button', { name: 'Kirim' }).click();
+  await expect(page.getByTestId('offline-queue-notice')).toBeVisible();
+
+  // Isi antrean harus tersimpan dalam bentuk terenkripsi, bukan teks asli.
+  const stored = await page.evaluate(() => localStorage.getItem('superai.offline-queue.v1'));
+  expect(stored).toBeTruthy();
+  expect(stored).not.toContain(PROMPT);
+  const blob = JSON.parse(stored as string);
+  expect(typeof blob.iv).toBe('string');
+  expect(typeof blob.data).toBe('string');
+
+  // Kunci brankas lewat Pengaturan: antrean terenkripsi harus dibersihkan.
+  await page.getByRole('button', { name: /Pengaturan/ }).first().click();
+  await expect(page.getByTestId('vault-lock')).toBeVisible();
+  await page.getByTestId('vault-lock').click();
+  await expect(page.getByTestId('vault-status')).toHaveText('Terkunci');
+  const afterLock = await page.evaluate(() => localStorage.getItem('superai.offline-queue.v1'));
+  expect(afterLock).toBeNull();
+
+  await context.setOffline(false);
+  expect(errors).toEqual([]);
+});
