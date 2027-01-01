@@ -115,10 +115,11 @@ function withBrowser(fn) {
 
 test('Brankas: enkripsi menyembunyikan kunci dan bisa didekripsi kembali', async () => {
   const blob = await vault.encryptSecrets(PASS, { openrouterKey: SECRET, geminiKey: 'AIza-rahasia' });
-  assert.equal(blob.v, 1);
+  assert.equal(blob.v, 2);
   assert.equal(blob.kdf, 'PBKDF2-SHA256');
   assert.ok(blob.iter >= 100_000);
   assert.ok(blob.salt.length > 10 && blob.iv.length > 10 && blob.data.length > 20);
+  assert.ok(blob.wk && blob.wk.length > 20 && blob.wiv, 'kunci data dibungkus kunci turunan frasa sandi');
   const raw = JSON.stringify(blob);
   assert.equal(raw.includes(SECRET), false, 'ciphertext tidak boleh memuat kunci asli');
   assert.equal(raw.includes('AIza-rahasia'), false);
@@ -174,6 +175,7 @@ test(
     assert.equal(vault.vaultStatus(), 'none');
     await vault.createVault(PASS, { openrouterKey: SECRET, geminiKey: 'AIza-lama' });
     assert.equal(vault.vaultStatus(), 'unlocked');
+    assert.equal(vault.getSessionKey().extractable, false, 'kunci sesi harus non-ekstraktabel');
     assert.deepEqual(vault.getCachedSecrets(), { openrouterKey: SECRET, geminiKey: 'AIza-lama' });
     const raw = ls.getItem('superai.vault.v1');
     assert.ok(raw);
@@ -287,6 +289,48 @@ test(
   }),
 );
 
+test(
+  'Brankas: blob format lama (v1) dimigrasikan ke amplop v2 saat dibuka',
+  withBrowser(async (ls) => {
+    const enc = new TextEncoder();
+    const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    const base = await globalThis.crypto.subtle.importKey('raw', enc.encode(PASS), 'PBKDF2', false, ['deriveKey']);
+    const oldKey = await globalThis.crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: 10_000, hash: 'SHA-256' },
+      base,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt'],
+    );
+    const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+    const cipher = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, oldKey, enc.encode(JSON.stringify({ openrouterKey: SECRET })));
+    const keB64 = (bytes) => Buffer.from(bytes).toString('base64');
+    const v1 = {
+      v: 1,
+      kdf: 'PBKDF2-SHA256',
+      iter: 10_000,
+      salt: keB64(salt),
+      iv: keB64(iv),
+      data: keB64(new Uint8Array(cipher)),
+      updatedAt: Date.now(),
+    };
+    ls.setItem('superai.vault.v1', JSON.stringify(v1));
+
+    const opened = await vault.unlockVault(PASS);
+    assert.deepEqual(opened, { openrouterKey: SECRET });
+    assert.equal(vault.getSessionKey().extractable, false, 'kunci sesi hasil migrasi non-ekstraktabel');
+    const upgraded = JSON.parse(ls.getItem('superai.vault.v1'));
+    assert.equal(upgraded.v, 2);
+    assert.ok(upgraded.wk && upgraded.wiv, 'DEK dibungkus kunci frasa sandi');
+    assert.equal(ls.getItem('superai.vault.v1').includes(SECRET), false);
+
+    vault.lockVault();
+    assert.equal(vault.vaultStatus(), 'locked');
+    await assert.rejects(() => vault.unlockVault('bukan-frasa-yang-benar'));
+    assert.deepEqual(await vault.unlockVault(PASS), { openrouterKey: SECRET });
+  }),
+);
+
 function kanalSync() {
   return new BroadcastChannel(vault.VAULT_SYNC_CHANNEL);
 }
@@ -325,19 +369,17 @@ test(
       };
       tabLain.addEventListener('message', kumpulkan);
       await vault.createVault(PASS, { openrouterKey: SECRET });
-      const blobSekarang = JSON.parse(globalThis.localStorage.getItem('superai.vault.v1'));
       let paket = null;
       for (let i = 0; i < 200 && !paket; i++) {
-        paket = terkumpul.find((m) => m.vaultIv === blobSekarang.iv) ?? null;
+        paket = terkumpul[0] ?? null;
         if (!paket) await tunggu(10);
       }
       tabLain.removeEventListener('message', kumpulkan);
-      assert.ok(paket, 'paket unlocked untuk brankas yang sekarang diterima');
+      assert.ok(paket, 'paket unlocked diterima');
       assert.equal(paket.keyName, 'superai.vault.v1');
-      assert.equal(typeof paket.salt, 'string');
-      assert.equal(typeof paket.iter, 'number');
       assert.equal(typeof paket.iv, 'string');
       assert.equal(typeof paket.data, 'string');
+      assert.equal(paket.data.length > 20, true, 'paket hanya memuat DEK terenkripsi, bukan kunci mentah');
       const teks = JSON.stringify(paket);
       assert.equal(teks.includes(SECRET), false, 'paket sinkron tidak boleh memuat kunci asli');
       assert.equal(teks.includes(PASS), false, 'paket sinkron tidak boleh memuat frasa sandi');
@@ -347,6 +389,7 @@ test(
       assert.equal(vault.vaultStatus(), 'locked');
       tabLain.postMessage(paket);
       assert.equal(await tungguStatus('unlocked'), 'unlocked', 'tab kedua terbuka dari paket tersinkron');
+      assert.equal(vault.getSessionKey().extractable, false, 'kunci hasil sinkron juga non-ekstraktabel');
       assert.deepEqual(vault.getCachedSecrets(), { openrouterKey: SECRET });
 
       // Tab terkirim yang meminta kunci dibalas dengan paket kunci bersampul.
@@ -359,6 +402,71 @@ test(
       tabLain.postMessage({ t: 'locked', keyName: 'superai.vault.v1' });
       assert.equal(await tungguStatus('locked'), 'locked', 'kunci dari tab lain ikut mengunci tab ini');
       assert.deepEqual(vault.getCachedSecrets(), {});
+    } finally {
+      tabLain.close();
+      vault.closeVaultSync();
+    }
+  }),
+);
+
+test(
+  'Brankas: tab tersembunyi terkunci lokal tetapi tetap menjawab permintaan kunci tab lain',
+  withBrowser(async () => {
+    vault.closeVaultSync();
+    vault.initVaultSync();
+    const tabLain = kanalSync();
+    try {
+      await vault.createVault(PASS, { openrouterKey: SECRET });
+      visibility = 'hidden';
+      docTarget.dispatchEvent(new Event('visibilitychange'));
+      assert.equal(vault.vaultStatus(), 'locked', 'tab tersembunyi tetap terkunci');
+      assert.deepEqual(vault.getCachedSecrets(), {});
+      await tunggu(100);
+
+      // Tab lain yang terlihat meminta kunci: tab tersembunyi menjawab dengan paket bersampul.
+      const balasan = pesanBerikut(tabLain, (m) => m?.t === 'unlocked');
+      tabLain.postMessage({ t: 'request', keyName: 'superai.vault.v1' });
+      const paket = await balasan;
+      assert.equal(typeof paket.data, 'string');
+      assert.ok(paket.data.length > 10);
+      assert.equal(JSON.stringify(paket).includes(SECRET), false, 'paket tidak memuat kunci asli');
+
+      // Tab ini tidak terbuka sendiri saat terlihat lagi.
+      visibility = 'visible';
+      docTarget.dispatchEvent(new Event('visibilitychange'));
+      assert.equal(vault.vaultStatus(), 'locked', 'tab tidak terbuka sendiri dari paketnya');
+
+      // Paket dari tab tersembunyi dipakai tab lain yang terlihat untuk membuka brankas.
+      tabLain.postMessage(paket);
+      assert.equal(await tungguStatus('unlocked'), 'unlocked', 'tab terlihat terbuka lewat sinkron');
+      assert.deepEqual(vault.getCachedSecrets(), { openrouterKey: SECRET });
+    } finally {
+      visibility = 'visible';
+      tabLain.close();
+      vault.closeVaultSync();
+    }
+  }),
+);
+
+test(
+  'Brankas: kunci otomatis idle tidak menyimpan paket kunci untuk tab lain',
+  withBrowser(async () => {
+    vault.closeVaultSync();
+    vault.initVaultSync();
+    vault.setVaultIdleTimeout(80);
+    const tabLain = kanalSync();
+    try {
+      await vault.createVault(PASS, { openrouterKey: SECRET });
+      assert.equal(await tungguStatus('locked'), 'locked', 'brankas terkunci karena idle');
+      let adaBalasan = false;
+      const pendengar = (event) => {
+        if (event.data?.t === 'unlocked') adaBalasan = true;
+      };
+      tabLain.addEventListener('message', pendengar);
+      tabLain.postMessage({ t: 'request', keyName: 'superai.vault.v1' });
+      await tunggu(150);
+      tabLain.removeEventListener('message', pendengar);
+      assert.equal(adaBalasan, false, 'kunci idle tidak boleh menyimpan kunci untuk tab lain');
     } finally {
       tabLain.close();
       vault.closeVaultSync();
@@ -381,13 +489,12 @@ test(
     try {
       vault.initVaultSync();
       await vault.createVault(PASS, { openrouterKey: SECRET });
-      const blobSekarang = JSON.parse(ls.getItem('superai.vault.v1'));
       let entri = null;
       for (let i = 0; i < 200 && !entri; i++) {
         entri = log.find(([, value]) => {
           try {
             const m = JSON.parse(value);
-            return m.t === 'unlocked' && m.vaultIv === blobSekarang.iv;
+            return m.t === 'unlocked' && m.keyName === 'superai.vault.v1';
           } catch {
             return false;
           }
