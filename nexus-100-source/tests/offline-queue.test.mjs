@@ -61,6 +61,7 @@ class FakeStorage {
 
 function pasangLingkungan() {
   globalThis.localStorage = new FakeStorage();
+  globalThis.indexedDB = fakeIndexedDB;
   const target = new EventTarget();
   globalThis.window = {
     addEventListener: (type, fn) => target.addEventListener(type, fn),
@@ -69,6 +70,41 @@ function pasangLingkungan() {
   };
   return target;
 }
+
+// Tiruan kecil IndexedDB untuk menyimpan CryptoKey perangkat di uji Node.
+const idbStore = new Map();
+const fakeIndexedDB = {
+  open() {
+    const req = {};
+    queueMicrotask(() => {
+      req.result = {
+        objectStoreNames: { contains: () => true },
+        createObjectStore() {},
+        transaction() {
+          const tx = { oncomplete: null, onerror: null };
+          tx.objectStore = () => ({
+            get(key) {
+              const r = {};
+              queueMicrotask(() => {
+                r.result = idbStore.get(key);
+                r.onsuccess?.();
+              });
+              return r;
+            },
+            put(value, key) {
+              idbStore.set(key, value);
+            },
+          });
+          queueMicrotask(() => tx.oncomplete?.());
+          return tx;
+        },
+        close() {},
+      };
+      req.onsuccess?.();
+    });
+    return req;
+  },
+};
 
 function antrean(id, conversationId = 'conv-1', text = 'Halo') {
   return {
@@ -93,7 +129,10 @@ test('Antrean offline: permintaan disimpan berurutan dan bisa dibaca per percaka
   assert.deepEqual(semua.map((x) => x.id), ['a', 'b', 'c']);
   assert.equal(semua[0].body.messages[0].content, 'Pertama');
   assert.deepEqual((await queuedForConversation('conv-1')).map((x) => x.id), ['a', 'c']);
-  assert.equal(JSON.parse(globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY)).length, 3);
+  const raw = globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY);
+  assert.equal(raw.includes('Pertama'), false, 'isi antrean tidak boleh tersimpan plaintext');
+  const blob = JSON.parse(raw);
+  assert.ok(blob.iv && blob.data, 'antrean tersimpan dalam format terenkripsi');
 
   await removeQueuedChat('b');
   assert.deepEqual((await loadOfflineQueue()).map((x) => x.id), ['a', 'c']);
@@ -103,8 +142,12 @@ test('Antrean offline: data rusak di penyimpanan tidak memblokir antrean', async
   pasangLingkungan();
   globalThis.localStorage.setItem(OFFLINE_QUEUE_KEY, 'bukan json');
   assert.deepEqual(await loadOfflineQueue(), []);
-  globalThis.localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify([{ id: 'rusak' }, antrean('baik')]));
+  globalThis.localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify([{ id: 'rusak' }, antrean('baik', 'conv-1', 'Teks lama')]));
   assert.deepEqual((await loadOfflineQueue()).map((x) => x.id), ['baik']);
+  // Data lama plaintext langsung dienkripsi ulang saat dibaca.
+  const raw = globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY);
+  assert.equal(raw.includes('Teks lama'), false, 'data lama harus dimigrasikan ke bentuk terenkripsi');
+  assert.ok(JSON.parse(raw).iv && JSON.parse(raw).data);
 });
 
 test('Antrean offline: perubahan antrean memberi tahu pendengar dan menyimpan ke localStorage', async () => {
@@ -218,8 +261,8 @@ test('Antrean offline: dua flush bersamaan tidak mengirim item yang sama dua kal
 
   const pertama = flushOfflineQueue(sender);
   const kedua = flushOfflineQueue(sender);
-  // Tunggu sampai flush pertama benar-benar memanggil pengirim (beberapa microtask karena API async).
-  for (let i = 0; i < 10 && dikirim.length === 0; i++) await Promise.resolve();
+  // Tunggu sampai flush pertama benar-benar memanggil pengirim (dekripsi AES-GCM berjalan async).
+  for (let i = 0; i < 200 && dikirim.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 5));
   assert.deepEqual(dikirim, ['a'], 'flush kedua harus dilewati selama flush pertama berjalan');
   selesai();
   const [hasilPertama, hasilKedua] = await Promise.all([pertama, kedua]);
@@ -229,6 +272,34 @@ test('Antrean offline: dua flush bersamaan tidak mengirim item yang sama dua kal
 });
 
 const vault = await import('../src/lib/secret-vault.ts');
+
+test('Antrean offline: tanpa brankas, isi antrean dienkripsi dengan kunci perangkat non-ekstraktabel', async () => {
+  pasangLingkungan();
+  await enqueueChat(antrean('a', 'conv-1', 'Pesan tanpa brankas'));
+  const raw = globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY);
+  assert.ok(raw, 'antrean tersimpan');
+  assert.equal(raw.includes('Pesan tanpa brankas'), false, 'teks pesan tidak boleh tersimpan plaintext');
+  assert.equal(raw.includes('conv-1'), false, 'id percakapan tidak boleh tersimpan plaintext');
+  const blob = JSON.parse(raw);
+  assert.ok(blob.iv && blob.data, 'format terenkripsi memuat iv dan data');
+
+  const stored = idbStore.get('offline-queue');
+  assert.ok(stored, 'kunci perangkat tersimpan di IndexedDB');
+  assert.equal(stored.extractable, false, 'kunci perangkat tidak boleh bisa diekspor');
+  assert.equal(stored.algorithm.name, 'AES-GCM');
+
+  const list = await loadOfflineQueue();
+  assert.equal(list.length, 1);
+  assert.equal(list[0].body.messages[0].content, 'Pesan tanpa brankas');
+});
+
+test('Antrean offline: saat brankas terkunci, antrean tidak disimpan plaintext', async () => {
+  pasangLingkungan();
+  await vault.createVault('frasa-sandi-uji-panjang', { openrouterKey: 'sk-rahasia' });
+  vault.lockVault();
+  assert.equal(await enqueueChat(antrean('a', 'conv-1', 'Tidak boleh tersimpan')), false);
+  assert.equal(globalThis.localStorage.getItem(OFFLINE_QUEUE_KEY), null);
+});
 
 test('Antrean offline: saat brankas terbuka, isi antrean dienkripsi dan tidak memuat teks asli', async () => {
   pasangLingkungan();

@@ -46,13 +46,15 @@ test('Antrean offline: permintaan chat menunggu saat offline lalu dikirim otomat
   await expect(pemberitahuan).toContainText('otomatis setelah koneksi kembali');
   expect(hits).toBe(0);
 
+  // Tanpa brankas, antrean tetap harus tersimpan terenkripsi dengan kunci perangkat.
   const tersimpan = await page.evaluate(() => {
-    const raw = localStorage.getItem('superai.offline-queue.v1');
-    const list = raw ? JSON.parse(raw) : [];
-    return { jumlah: list.length, prompt: list[0]?.body?.messages?.at(-1)?.content ?? '' };
+    const raw = localStorage.getItem('superai.offline-queue.v1') ?? '';
+    const blob = raw ? JSON.parse(raw) : null;
+    return { raw, iv: blob?.iv ?? null, data: blob?.data ?? null };
   });
-  expect(tersimpan.jumlah).toBe(1);
-  expect(tersimpan.prompt).toBe(PROMPT);
+  expect(tersimpan.raw).not.toContain(PROMPT);
+  expect(typeof tersimpan.iv).toBe('string');
+  expect(typeof tersimpan.data).toBe('string');
 
   // Koneksi kembali: antrean dikirim otomatis dan jawabannya masuk percakapan.
   await context.setOffline(false);

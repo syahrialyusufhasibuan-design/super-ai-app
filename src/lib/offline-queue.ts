@@ -1,5 +1,6 @@
 import type { ChatRequest, Source } from './types';
-import { getSessionKey, onVaultLock } from './secret-vault';
+import { getSessionKey, onVaultLock, vaultStatus } from './secret-vault';
+import { getDeviceKey } from './device-key';
 
 /**
  * Antrean permintaan chat saat offline.
@@ -8,8 +9,10 @@ import { getSessionKey, onVaultLock } from './secret-vault';
  * otomatis ketika koneksi kembali. Modul ini tidak bergantung pada React sehingga aman
  * dipakai di peramban maupun diuji langsung dengan Node.
  *
- * Bila brankas kunci API terbuka, isi antrean dienkripsi dengan kunci sesi brankas (AES-GCM).
- * Bila brankas dikunci, antrean dibersihkan otomatis.
+ * Isi antrean selalu dienkripsi AES-GCM dan tidak pernah ditulis plaintext:
+ * - brankas terbuka  : pakai kunci sesi brankas;
+ * - brankas belum ada: pakai kunci perangkat non-ekstraktabel (IndexedDB);
+ * - brankas terkunci : antrean tidak disimpan dan dibersihkan otomatis saat dikunci.
  */
 
 export const OFFLINE_QUEUE_KEY = 'superai.offline-queue.v1';
@@ -96,6 +99,28 @@ function isEncryptedBlob(raw: string): boolean {
   }
 }
 
+/** Kunci enkripsi aktif, atau null bila brankas ada tetapi sedang terkunci. */
+async function queueKey(): Promise<CryptoKey | null> {
+  const session = getSessionKey();
+  if (session) return session;
+  if (vaultStatus() !== 'none') return null;
+  return getDeviceKey();
+}
+
+function validItems(parsed: unknown[]): QueuedChat[] {
+  return parsed.filter(
+    (item): item is QueuedChat =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      typeof (item as QueuedChat).id === 'string' &&
+      typeof (item as QueuedChat).conversationId === 'string' &&
+      typeof (item as QueuedChat).createdAt === 'number' &&
+      Boolean((item as QueuedChat).body) &&
+      typeof (item as QueuedChat).body === 'object' &&
+      Array.isArray((item as QueuedChat).body?.messages),
+  );
+}
+
 /** Baca seluruh antrean; entri rusak dilewati agar satu data cacat tidak memblokir antrean. */
 export async function loadOfflineQueue(): Promise<QueuedChat[]> {
   const store = storage();
@@ -103,44 +128,41 @@ export async function loadOfflineQueue(): Promise<QueuedChat[]> {
   try {
     const raw = store.getItem(OFFLINE_QUEUE_KEY);
     if (!raw) return [];
-    const key = getSessionKey();
+    const key = await queueKey();
     let parsed: unknown = null;
+    let legacyPlaintext = false;
     if (key) {
       const dec = await decryptList(raw, key);
       if (dec) parsed = dec;
       else {
-        // Mungkin data lama plaintext; coba parse langsung.
+        // Data lama dari versi yang masih menulis plaintext: baca sekali, lalu simpan ulang terenkripsi.
         try {
-          parsed = JSON.parse(raw);
+          const legacy = JSON.parse(raw);
+          if (Array.isArray(legacy)) {
+            parsed = legacy;
+            legacyPlaintext = true;
+          }
         } catch {
           return [];
         }
       }
     } else {
-      // Brankas terkunci: coba parse plaintext; jika terenkripsi, bersihkan.
+      // Brankas terkunci: hanya data lama plaintext yang dibaca; data terenkripsi dibersihkan.
       try {
         parsed = JSON.parse(raw);
       } catch {
         store.removeItem(OFFLINE_QUEUE_KEY);
         return [];
       }
-      if (!Array.isArray(parsed) && isEncryptedBlob(raw)) {
-        store.removeItem(OFFLINE_QUEUE_KEY);
+      if (!Array.isArray(parsed)) {
+        if (isEncryptedBlob(raw)) store.removeItem(OFFLINE_QUEUE_KEY);
         return [];
       }
     }
     if (!Array.isArray(parsed)) return [];
-    return (parsed as unknown[]).filter(
-      (item): item is QueuedChat =>
-        Boolean(item) &&
-        typeof item === 'object' &&
-        typeof (item as QueuedChat).id === 'string' &&
-        typeof (item as QueuedChat).conversationId === 'string' &&
-        typeof (item as QueuedChat).createdAt === 'number' &&
-        Boolean((item as QueuedChat).body) &&
-        typeof (item as QueuedChat).body === 'object' &&
-        Array.isArray((item as QueuedChat).body?.messages),
-    );
+    const items = validItems(parsed);
+    if (legacyPlaintext) await saveOfflineQueue(items);
+    return items;
   } catch {
     return [];
   }
@@ -152,12 +174,10 @@ async function saveOfflineQueue(list: QueuedChat[]): Promise<boolean> {
   try {
     if (!list.length) store.removeItem(OFFLINE_QUEUE_KEY);
     else {
-      const key = getSessionKey();
-      if (key) {
-        store.setItem(OFFLINE_QUEUE_KEY, await encryptList(list, key));
-      } else {
-        store.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(list));
-      }
+      const key = await queueKey();
+      // Jangan pernah menulis plaintext: tanpa kunci yang tersedia, antrean tidak disimpan.
+      if (!key) return false;
+      store.setItem(OFFLINE_QUEUE_KEY, await encryptList(list, key));
     }
     return true;
   } catch {
