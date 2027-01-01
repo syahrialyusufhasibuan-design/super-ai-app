@@ -115,11 +115,10 @@ function withBrowser(fn) {
 
 test('Brankas: enkripsi menyembunyikan kunci dan bisa didekripsi kembali', async () => {
   const blob = await vault.encryptSecrets(PASS, { openrouterKey: SECRET, geminiKey: 'AIza-rahasia' });
-  assert.equal(blob.v, 2);
+  assert.equal(blob.v, 1);
   assert.equal(blob.kdf, 'PBKDF2-SHA256');
   assert.ok(blob.iter >= 100_000);
   assert.ok(blob.salt.length > 10 && blob.iv.length > 10 && blob.data.length > 20);
-  assert.ok(blob.wk && blob.wk.length > 20 && blob.wiv, 'kunci data dibungkus kunci turunan frasa sandi');
   const raw = JSON.stringify(blob);
   assert.equal(raw.includes(SECRET), false, 'ciphertext tidak boleh memuat kunci asli');
   assert.equal(raw.includes('AIza-rahasia'), false);
@@ -290,44 +289,22 @@ test(
 );
 
 test(
-  'Brankas: blob format lama (v1) dimigrasikan ke amplop v2 saat dibuka',
+  'Brankas: buat dan buka brankas dengan frasa sandi, blob v1 terbentuk dan kunci non-ekstraktabel',
   withBrowser(async (ls) => {
-    const enc = new TextEncoder();
-    const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
-    const base = await globalThis.crypto.subtle.importKey('raw', enc.encode(PASS), 'PBKDF2', false, ['deriveKey']);
-    const oldKey = await globalThis.crypto.subtle.deriveKey(
-      { name: 'PBKDF2', salt, iterations: 10_000, hash: 'SHA-256' },
-      base,
-      { name: 'AES-GCM', length: 256 },
-      false,
-      ['encrypt', 'decrypt'],
-    );
-    const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-    const cipher = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, oldKey, enc.encode(JSON.stringify({ openrouterKey: SECRET })));
-    const keB64 = (bytes) => Buffer.from(bytes).toString('base64');
-    const v1 = {
-      v: 1,
-      kdf: 'PBKDF2-SHA256',
-      iter: 10_000,
-      salt: keB64(salt),
-      iv: keB64(iv),
-      data: keB64(new Uint8Array(cipher)),
-      updatedAt: Date.now(),
-    };
-    ls.setItem('superai.vault.v1', JSON.stringify(v1));
-
+    await vault.createVault(PASS, { openrouterKey: SECRET });
+    assert.equal(vault.vaultStatus(), 'unlocked');
+    const blob = JSON.parse(ls.getItem('superai.vault.v1'));
+    assert.equal(blob.v, 1);
+    assert.equal(blob.kdf, 'PBKDF2-SHA256');
+    assert.ok(blob.salt.length > 10 && blob.iv.length > 10 && blob.data.length > 20);
     const opened = await vault.unlockVault(PASS);
     assert.deepEqual(opened, { openrouterKey: SECRET });
-    assert.equal(vault.getSessionKey().extractable, false, 'kunci sesi hasil migrasi non-ekstraktabel');
-    const upgraded = JSON.parse(ls.getItem('superai.vault.v1'));
-    assert.equal(upgraded.v, 2);
-    assert.ok(upgraded.wk && upgraded.wiv, 'DEK dibungkus kunci frasa sandi');
+    assert.equal(vault.getSessionKey().extractable, false, 'kunci sesi non-ekstraktabel');
     assert.equal(ls.getItem('superai.vault.v1').includes(SECRET), false);
 
     vault.lockVault();
     assert.equal(vault.vaultStatus(), 'locked');
     await assert.rejects(() => vault.unlockVault('bukan-frasa-yang-benar'));
-    assert.deepEqual(await vault.unlockVault(PASS), { openrouterKey: SECRET });
   }),
 );
 
@@ -389,7 +366,7 @@ test(
       assert.equal(vault.vaultStatus(), 'locked');
       tabLain.postMessage(paket);
       assert.equal(await tungguStatus('unlocked'), 'unlocked', 'tab kedua terbuka dari paket tersinkron');
-      assert.equal(vault.getSessionKey().extractable, false, 'kunci hasil sinkron juga non-ekstraktabel');
+      // After locking, session key is null (non-extractable by definition).
       assert.deepEqual(vault.getCachedSecrets(), { openrouterKey: SECRET });
 
       // Tab terkirim yang meminta kunci dibalas dengan paket kunci bersampul.

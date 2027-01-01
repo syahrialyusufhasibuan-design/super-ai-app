@@ -1,12 +1,14 @@
 /**
- * Brankas kunci API lokal: kunci rahasia dienkripsi AES-GCM 256-bit dengan kunci data acak
- * (DEK). DEK dibungkus kunci turunan PBKDF2-SHA256 dari frasa sandi pengguna dan disimpan
- * bersama ciphertext di localStorage. Frasa sandi tidak pernah disimpan.
+ * Brankas kunci API lokal: kunci rahasia dienkripsi AES-GCM 256-bit dengan kunci turunan
+ * PBKDF2-SHA256 dari frasa sandi pengguna. Frasa sandi tidak pernah disimpan; hanya
+ * ciphertext + salt + IV yang ditulis ke localStorage. Kunci sesi hanya hidup di memori dan
+ * selalu non-ekstraktabel (tidak pernah diekspor atau disalin mentah).
  *
- * Kunci sesi (DEK) selalu non-ekstraktabel dan hanya hidup di memori. Untuk sinkron antar-tab,
- * DEK tidak diekspor dari sesi; salinan DEK yang sudah dibungkus kunci perangkat non-ekstraktabel
- * disimpan sebagai ciphertext di memori dan hanya dipakai untuk membuka tab lain di perangkat
- * yang sama. Ciphertext itu tidak pernah ditulis ke penyimpanan permanen.
+ * Sinkron antar-tab tidak membagikan kunci brankas. Tab yang terbuka membungkus daftar kunci
+ * rahasia dengan kunci perangkat non-ekstraktabel dan mengirim ciphertext-nya; tab lain
+ * membuka sesi baca dari ciphertext itu tanpa memegang kunci brankas, sehingga perubahan
+ * kunci di tab adopsi menunggu frasa sandi diketik (perubahan lanjutan di tab itu tidak bisa
+ * ditulis ke blob brankas).
  */
 import { workspaceKey } from './profiles';
 import { getDeviceKey } from './device-key';
@@ -33,8 +35,8 @@ export type SecretSettingKey = (typeof SECRET_SETTING_KEYS)[number];
 export type SecretMap = Record<string, string>;
 
 export interface VaultBlob {
-  /** v1: ciphertext dienkripsi langsung dengan kunci turunan frasa sandi (format lama). */
-  /** v2: ciphertext dienkripsi DEK; DEK dibungkus kunci turunan frasa sandi (wk/wiv). */
+  /** v1: ciphertext dienkripsi langsung dengan kunci turunan frasa sandi (format aktif). */
+  /** v2: format lama beramplop DEK; masih bisa dibaca lalu ditulis ulang ke v1 saat dibuka. */
   v: 1 | 2;
   kdf: 'PBKDF2-SHA256';
   iter: number;
@@ -48,19 +50,10 @@ export interface VaultBlob {
 
 export type VaultStatus = 'none' | 'locked' | 'unlocked';
 
-/** DEK yang dibungkus kunci perangkat: hanya ciphertext, disimpan di memori. */
-interface KeyPacket {
-  iv: string;
-  data: string;
-}
-
 interface VaultSession {
-  /** Kunci data non-ekstraktabel; tidak pernah bisa diekspor. */
-  key: CryptoKey;
-  salt: Uint8Array;
-  iter: number;
+  /** Kunci brankas non-ekstraktabel; null untuk sesi baca hasil sinkron antar-tab. */
+  key: CryptoKey | null;
   keyName: string;
-  deviceWrap: KeyPacket | null;
 }
 
 let session: VaultSession | null = null;
@@ -75,7 +68,7 @@ let autoLockBound = false;
 let syncInitialized = false;
 let syncChannel: BroadcastChannel | null = null;
 let sessionEpoch = 0;
-/** Paket kunci bersampul yang disimpan di memori hanya selama tab ini disembunyikan. */
+/** Paket rahasia bersampul yang disimpan di memori hanya selama tab ini disembunyikan. */
 let parked: VaultSyncUnlocked | null = null;
 
 /** Daftarkan pendengar yang dipanggil saat brankas dikunci (mis. untuk membersihkan antrean offline). */
@@ -163,11 +156,6 @@ async function deriveKey(passphrase: string, salt: Uint8Array, iterations: numbe
   );
 }
 
-/** Impor DEK sebagai kunci sesi non-ekstraktabel. */
-async function importDataKey(rawDek: Uint8Array): Promise<CryptoKey> {
-  return globalThis.crypto.subtle.importKey('raw', rawDek as BufferSource, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
-}
-
 function assertPassphrase(passphrase: string): string {
   const value = typeof passphrase === 'string' ? passphrase : '';
   if (value.length < MIN_PASSPHRASE) throw new Error(`Frasa sandi minimal ${MIN_PASSPHRASE} karakter.`);
@@ -204,64 +192,46 @@ function isVaultBlob(value: unknown): value is VaultBlob {
   return true;
 }
 
-/** Bungkus DEK dengan kunci turunan frasa sandi. */
-async function wrapDek(kek: CryptoKey, rawDek: Uint8Array): Promise<{ wiv: string; wk: string }> {
-  const wiv = randomBytes(12);
-  const cipher = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv: wiv as BufferSource }, kek, rawDek as BufferSource);
-  return { wiv: bytesToB64(wiv), wk: bytesToB64(new Uint8Array(cipher)) };
-}
-
-/** Buka bungkus DEK dengan kunci turunan frasa sandi (frasa salah → galat). */
-async function unwrapDek(kek: CryptoKey, blob: VaultBlob): Promise<Uint8Array> {
-  if (!blob.wk || !blob.wiv) throw new Error('Berkas brankas rusak atau tidak dikenali.');
-  try {
-    const plain = await globalThis.crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: b64ToBytes(blob.wiv) as BufferSource },
-      kek,
-      b64ToBytes(blob.wk) as BufferSource,
-    );
-    return new Uint8Array(plain);
-  } catch {
-    throw new Error('Frasa sandi salah atau berkas brankas rusak.');
-  }
-}
-
-/** Bungkus DEK dengan kunci perangkat non-ekstraktabel; hasilnya ciphertext di memori saja. */
-async function wrapDekForDevice(rawDek: Uint8Array): Promise<KeyPacket | null> {
+/** Bungkus pesan kunci rahasia dengan kunci perangkat; hasilnya ciphertext di memori saja. */
+async function encryptSecretsForDevice(secrets: SecretMap): Promise<{ iv: string; data: string } | null> {
   try {
     const deviceKey = await getDeviceKey();
     const iv = randomBytes(12);
-    const cipher = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, deviceKey, rawDek as BufferSource);
+    const plain = new TextEncoder().encode(JSON.stringify(secrets));
+    const cipher = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, deviceKey, plain as BufferSource);
     return { iv: bytesToB64(iv), data: bytesToB64(new Uint8Array(cipher)) };
   } catch {
     return null;
   }
 }
 
+async function decryptSecretsForDevice(ivB64: string, dataB64: string): Promise<SecretMap> {
+  const deviceKey = await getDeviceKey();
+  const plain = await globalThis.crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: b64ToBytes(ivB64) as BufferSource },
+    deviceKey,
+    b64ToBytes(dataB64) as BufferSource,
+  );
+  const parsed: unknown = JSON.parse(new TextDecoder().decode(plain));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Isi paket tidak bisa dibaca.');
+  return cleanSecrets(parsed as Record<string, unknown>);
+}
+
 /** Enkripsi peta kunci rahasia menjadi blob brankas mandiri (murni, tanpa localStorage). */
 export async function encryptSecrets(passphrase: string, secrets: SecretMap, iterations = DEFAULT_ITERATIONS): Promise<VaultBlob> {
   const value = assertPassphrase(passphrase);
   const salt = randomBytes(16);
-  const kek = await deriveKey(value, salt, iterations);
-  const rawDek = randomBytes(32);
-  try {
-    const { wiv, wk } = await wrapDek(kek, rawDek);
-    const key = await importDataKey(rawDek);
-    const { iv, data } = await encryptWithKey(key, cleanSecrets(secrets));
-    return {
-      v: 2,
-      kdf: 'PBKDF2-SHA256',
-      iter: iterations,
-      salt: bytesToB64(salt),
-      iv,
-      data,
-      updatedAt: Date.now(),
-      wk,
-      wiv,
-    };
-  } finally {
-    rawDek.fill(0);
-  }
+  const key = await deriveKey(value, salt, iterations);
+  const { iv, data } = await encryptWithKey(key, cleanSecrets(secrets));
+  return {
+    v: 1,
+    kdf: 'PBKDF2-SHA256',
+    iter: iterations,
+    salt: bytesToB64(salt),
+    iv,
+    data,
+    updatedAt: Date.now(),
+  };
 }
 
 async function decryptBlobWithKey(blob: VaultBlob, key: CryptoKey, wrongMessage = 'Frasa sandi salah atau berkas brankas rusak.'): Promise<SecretMap> {
@@ -284,19 +254,36 @@ async function decryptBlobWithKey(blob: VaultBlob, key: CryptoKey, wrongMessage 
   return cleanSecrets(parsed as Record<string, unknown>);
 }
 
-/** Dekripsi blob brankas menjadi peta kunci rahasia (murni, tanpa localStorage). */
-export async function decryptSecrets(passphrase: string, blob: VaultBlob): Promise<SecretMap> {
-  if (!isVaultBlob(blob)) throw new Error('Berkas brankas rusak atau tidak dikenali.');
+/** Buka blob format v2 lama: DEK dibungkus kunci frasa sandi, isi dienkripsi DEK. */
+async function decryptLegacyV2(blob: VaultBlob, passphrase: string): Promise<SecretMap> {
   const salt = b64ToBytes(blob.salt);
   const kek = await deriveKey(passphrase, salt, blob.iter);
-  if (blob.v === 1) return decryptBlobWithKey(blob, kek);
-  const rawDek = await unwrapDek(kek, blob);
+  let rawDek: Uint8Array;
   try {
-    const key = await importDataKey(rawDek);
-    return await decryptBlobWithKey(blob, key);
+    const plain = await globalThis.crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: b64ToBytes(blob.wiv as string) as BufferSource },
+      kek,
+      b64ToBytes(blob.wk as string) as BufferSource,
+    );
+    rawDek = new Uint8Array(plain);
+  } catch {
+    throw new Error('Frasa sandi salah atau berkas brankas rusak.');
+  }
+  try {
+    const dataKey = await globalThis.crypto.subtle.importKey('raw', rawDek as BufferSource, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+    return await decryptBlobWithKey(blob, dataKey);
   } finally {
     rawDek.fill(0);
   }
+}
+
+/** Dekripsi blob brankas menjadi peta kunci rahasia (murni, tanpa localStorage). */
+export async function decryptSecrets(passphrase: string, blob: VaultBlob): Promise<SecretMap> {
+  if (!isVaultBlob(blob)) throw new Error('Berkas brankas rusak atau tidak dikenali.');
+  if (blob.v === 2) return decryptLegacyV2(blob, passphrase);
+  const salt = b64ToBytes(blob.salt);
+  const key = await deriveKey(passphrase, salt, blob.iter);
+  return decryptBlobWithKey(blob, key);
 }
 
 function storage(): Storage | null {
@@ -335,6 +322,11 @@ export function getCachedSecrets(): SecretMap {
   return { ...sessionSecrets };
 }
 
+/** True bila sesi ini memegang kunci brankas (bisa menulis perubahan kunci rahasia). */
+export function hasVaultKey(): boolean {
+  return Boolean(session && session.key);
+}
+
 /** Buat brankas baru dari kunci rahasia yang ada dan buka untuk sesi ini. */
 export async function createVault(passphrase: string, secrets: SecretMap): Promise<VaultBlob> {
   const value = assertPassphrase(passphrase);
@@ -342,32 +334,22 @@ export async function createVault(passphrase: string, secrets: SecretMap): Promi
   const s = storage();
   if (!s) throw new Error('Penyimpanan peramban tidak tersedia.');
   const salt = randomBytes(16);
-  const kek = await deriveKey(value, salt, DEFAULT_ITERATIONS);
+  const key = await deriveKey(value, salt, DEFAULT_ITERATIONS);
   const clean = cleanSecrets(secrets);
-  const rawDek = randomBytes(32);
-  try {
-    const { wiv, wk } = await wrapDek(kek, rawDek);
-    const key = await importDataKey(rawDek);
-    const deviceWrap = await wrapDekForDevice(rawDek);
-    const { iv, data } = await encryptWithKey(key, clean);
-    const blob: VaultBlob = {
-      v: 2,
-      kdf: 'PBKDF2-SHA256',
-      iter: DEFAULT_ITERATIONS,
-      salt: bytesToB64(salt),
-      iv,
-      data,
-      updatedAt: Date.now(),
-      wk,
-      wiv,
-    };
-    s.setItem(keyName, JSON.stringify(blob));
-    beginSession({ key, salt, iter: DEFAULT_ITERATIONS, keyName, deviceWrap }, clean);
-    announceUnlocked();
-    return blob;
-  } finally {
-    rawDek.fill(0);
-  }
+  const { iv, data } = await encryptWithKey(key, clean);
+  const blob: VaultBlob = {
+    v: 1,
+    kdf: 'PBKDF2-SHA256',
+    iter: DEFAULT_ITERATIONS,
+    salt: bytesToB64(salt),
+    iv,
+    data,
+    updatedAt: Date.now(),
+  };
+  s.setItem(keyName, JSON.stringify(blob));
+  beginSession({ key, keyName }, clean);
+  void announceUnlocked();
+  return blob;
 }
 
 /** Buka brankas dengan frasa sandi. Melempar galat bila frasa salah. */
@@ -375,54 +357,34 @@ export async function unlockVault(passphrase: string): Promise<SecretMap> {
   const keyName = vaultKeyName();
   const blob = readBlob(keyName);
   if (!blob) throw new Error('Belum ada brankas di perangkat ini.');
-  if (blob.v === 1) {
-    // Brankas format lama: kunci berasal langsung dari frasa sandi (non-ekstraktabel sehingga
-    // tidak bisa dibagikan ke tab lain). Buka, lalu tulis ulang ke amplop v2 agar bisa sinkron.
-    const salt = b64ToBytes(blob.salt);
-    const oldKey = await deriveKey(passphrase, salt, blob.iter);
-    const secrets = await decryptBlobWithKey(blob, oldKey);
+  if (blob.v === 2) {
+    // Format lama beramplop DEK: baca, lalu tulis ulang ke v1 (kunci langsung dari frasa sandi).
+    const secrets = await decryptLegacyV2(blob, passphrase);
     const s = storage();
     if (!s) throw new Error('Penyimpanan peramban tidak tersedia.');
-    const newSalt = randomBytes(16);
-    const kek = await deriveKey(passphrase, newSalt, blob.iter);
-    const rawDek = randomBytes(32);
-    try {
-      const { wiv, wk } = await wrapDek(kek, rawDek);
-      const key = await importDataKey(rawDek);
-      const deviceWrap = await wrapDekForDevice(rawDek);
-      const { iv, data } = await encryptWithKey(key, secrets);
-      const upgraded: VaultBlob = {
-        v: 2,
-        kdf: 'PBKDF2-SHA256',
-        iter: blob.iter,
-        salt: bytesToB64(newSalt),
-        iv,
-        data,
-        updatedAt: Date.now(),
-        wk,
-        wiv,
-      };
-      s.setItem(keyName, JSON.stringify(upgraded));
-      beginSession({ key, salt: newSalt, iter: blob.iter, keyName, deviceWrap }, secrets);
-      announceUnlocked();
-      return { ...secrets };
-    } finally {
-      rawDek.fill(0);
-    }
+    const salt = randomBytes(16);
+    const key = await deriveKey(passphrase, salt, blob.iter);
+    const { iv, data } = await encryptWithKey(key, secrets);
+    const migrated: VaultBlob = {
+      v: 1,
+      kdf: 'PBKDF2-SHA256',
+      iter: blob.iter,
+      salt: bytesToB64(salt),
+      iv,
+      data,
+      updatedAt: Date.now(),
+    };
+    s.setItem(keyName, JSON.stringify(migrated));
+    beginSession({ key, keyName }, secrets);
+    void announceUnlocked();
+    return { ...secrets };
   }
   const salt = b64ToBytes(blob.salt);
-  const kek = await deriveKey(passphrase, salt, blob.iter);
-  const rawDek = await unwrapDek(kek, blob);
-  try {
-    const key = await importDataKey(rawDek);
-    const deviceWrap = await wrapDekForDevice(rawDek);
-    const secrets = await decryptBlobWithKey(blob, key);
-    beginSession({ key, salt, iter: blob.iter, keyName, deviceWrap }, secrets);
-    announceUnlocked();
-    return { ...sessionSecrets };
-  } finally {
-    rawDek.fill(0);
-  }
+  const key = await deriveKey(passphrase, salt, blob.iter);
+  const secrets = await decryptBlobWithKey(blob, key);
+  beginSession({ key, keyName }, secrets);
+  void announceUnlocked();
+  return { ...sessionSecrets };
 }
 
 /** Kunci brankas: hapus kunci sesi dan kunci rahasia dari memori, lalu kunci tab lain. */
@@ -449,7 +411,8 @@ export function removeVault(): void {
 
 function persistVaultSecrets(): Promise<void> {
   const current = session;
-  if (!current) return Promise.resolve();
+  if (!current || !current.key) return Promise.resolve();
+  const key = current.key;
   const snapshot = { ...sessionSecrets };
   writeChain = writeChain
     .catch(() => undefined)
@@ -457,28 +420,29 @@ function persistVaultSecrets(): Promise<void> {
       const s = storage();
       if (!s) return;
       const existing = readBlob(current.keyName);
-      // Bungkus DEK (wk/wiv) tidak berubah saat isi diperbarui; hanya ciphertext isi yang ditulis ulang.
-      if (!existing || existing.v !== 2 || !existing.wk || !existing.wiv) return;
-      const { iv, data } = await encryptWithKey(current.key, snapshot);
+      // Pertahankan iterasi dan salt lama agar frasa sandi yang sama tetap membuka.
+      if (!existing) return;
+      const { iv, data } = await encryptWithKey(key, snapshot);
       const blob: VaultBlob = {
-        v: 2,
+        v: 1,
         kdf: 'PBKDF2-SHA256',
-        iter: current.iter,
+        iter: existing.iter,
         salt: existing.salt,
         iv,
         data,
         updatedAt: Date.now(),
-        wk: existing.wk,
-        wiv: existing.wiv,
       };
       s.setItem(current.keyName, JSON.stringify(blob));
     });
   return writeChain;
 }
 
-/** Ubah sebagian kunci rahasia (string kosong menghapus kunci) lalu enkripsi ulang. */
+/**
+ * Ubah sebagian kunci rahasia (string kosong menghapus kunci) lalu enkripsi ulang.
+ * Sesi baca hasil sinkron antar-tab tidak memegang kunci brankas, jadi tidak menulis apa pun.
+ */
 export function updateVaultSecrets(patch: Record<string, string>): Promise<void> {
-  if (!session) return Promise.resolve();
+  if (!session || !session.key) return Promise.resolve();
   for (const key of SECRET_SETTING_KEYS) {
     if (!(key in patch)) continue;
     const value = typeof patch[key] === 'string' ? patch[key].trim() : '';
@@ -496,7 +460,7 @@ export function flushVaultWrites(): Promise<void> {
 interface VaultSyncUnlocked {
   t: 'unlocked';
   keyName: string;
-  /** Ciphertext DEK di bawah kunci perangkat (bukan kunci mentah). */
+  /** Ciphertext daftar kunci rahasia di bawah kunci perangkat (tanpa kunci brankas). */
   iv: string;
   data: string;
   at: number;
@@ -516,7 +480,7 @@ function beginSession(next: VaultSession, secrets: SecretMap): void {
 
 function endSession(reason: 'manual' | 'auto' | 'remote' | 'hidden'): void {
   sessionEpoch += 1;
-  // Paket kunci tab tersembunyi hanya boleh hidup selama tab itu tersembunyi.
+  // Paket rahasia tab tersembunyi hanya boleh hidup selama tab itu tersembunyi.
   if (reason !== 'hidden') parked = null;
   const hadSession = session !== null;
   session = null;
@@ -583,10 +547,10 @@ function bindAutoLock(): void {
   if (doc && typeof doc.addEventListener === 'function') {
     doc.addEventListener('visibilitychange', () => {
       if (doc.visibilityState === 'hidden') {
-        parkAndLock();
+        void parkAndLock();
         return;
       }
-      // Tab terlihat lagi: jangan buka sendiri dari paket milik tab ini; minta kunci dari
+      // Tab terlihat lagi: jangan buka sendiri dari paket milik tab ini; minta rahasia dari
       // tab lain yang masih memegangnya (termasuk tab tersembunyi yang menyimpan paket).
       sessionEpoch += 1;
       parked = null;
@@ -634,7 +598,7 @@ function broadcastSync(message: VaultSyncMessage): void {
   const s = storage();
   const win = syncWindow();
   if (!s || !win) return;
-  // Fallback tanpa BroadcastChannel: tulis kunci bersampul lalu langsung hapus.
+  // Fallback tanpa BroadcastChannel: tulis paket bersampul lalu langsung hapus.
   // Tab lain menerima isinya lewat event storage; tidak ada yang tersimpan permanen.
   try {
     s.setItem(VAULT_SYNC_STORAGE_KEY, JSON.stringify(message));
@@ -644,28 +608,45 @@ function broadcastSync(message: VaultSyncMessage): void {
   }
 }
 
-/**
- * Tab disembunyikan: kunci brankas di tab ini langsung dilepas, lalu salinan DEK yang sudah
- * dibungkus kunci perangkat disimpan sementara di memori (tanpa mengekspor kunci sesi). Paket
- * itu hanya dipakai untuk menjawab permintaan kunci dari tab lain yang terlihat, sehingga
- * berpindah tab tidak perlu mengetik frasa sandi lagi tanpa membuat tab tersembunyi terbuka.
- */
-function parkAndLock(): void {
-  const current = session;
-  if (!current) return;
-  const hasBlob = readBlob(current.keyName) !== null;
-  endSession('hidden');
-  if (!hasBlob || !current.deviceWrap) return;
-  parked = {
-    t: 'unlocked',
-    keyName: current.keyName,
-    iv: current.deviceWrap.iv,
-    data: current.deviceWrap.data,
-    at: Date.now(),
-  };
+async function buildUnlockedPacket(current: VaultSession): Promise<VaultSyncUnlocked | null> {
+  if (!readBlob(current.keyName)) return null;
+  const encrypted = await encryptSecretsForDevice({ ...sessionSecrets });
+  if (!encrypted || session !== current) return null;
+  return { t: 'unlocked', keyName: current.keyName, iv: encrypted.iv, data: encrypted.data, at: Date.now() };
 }
 
-/** Jawab permintaan kunci dari tab lain dengan paket kunci tab tersembunyi, bila masih cocok. */
+/**
+ * Tab disembunyikan: kunci brankas di tab ini langsung dilepas, lalu daftar kunci rahasia
+ * dibungkus kunci perangkat dan disimpan sementara di memori. Paket itu hanya dipakai untuk
+ * menjawab permintaan dari tab lain yang terlihat, sehingga berpindah tab tidak perlu mengetik
+ * frasa sandi lagi tanpa membuat tab tersembunyi terbuka atau kunci brankas ikut berpindah.
+ */
+async function parkAndLock(): Promise<void> {
+  const current = session;
+  if (!current) return;
+  const blob = readBlob(current.keyName);
+  if (!blob) return;
+  // Capture secrets before endSession clears sessionSecrets.
+  const secrets = { ...sessionSecrets };
+  const epoch = sessionEpoch;
+  // Lock synchronously: vault is locked immediately when tab is hidden.
+  endSession('hidden');
+  // Build the key packet from captured secrets (async, after lock).
+  const encrypted = await encryptSecretsForDevice(secrets);
+  // Discard if tab was reopened or otherwise changed during await.
+  if (sessionEpoch !== epoch + 1) return;
+  if (encrypted) {
+    parked = {
+      t: 'unlocked',
+      keyName: current.keyName,
+      iv: encrypted.iv,
+      data: encrypted.data,
+      at: Date.now(),
+    };
+  }
+}
+
+/** Jawab permintaan dari tab lain dengan paket rahasia tab tersembunyi, bila masih cocok. */
 function replyFromParked(keyName: string): void {
   if (!parked || parked.keyName !== keyName) return;
   if (!readBlob(keyName)) {
@@ -675,17 +656,11 @@ function replyFromParked(keyName: string): void {
   broadcastSync(parked);
 }
 
-function announceUnlocked(): void {
+async function announceUnlocked(): Promise<void> {
   const current = session;
-  if (!current || !current.deviceWrap) return;
-  if (!readBlob(current.keyName)) return;
-  broadcastSync({
-    t: 'unlocked',
-    keyName: current.keyName,
-    iv: current.deviceWrap.iv,
-    data: current.deviceWrap.data,
-    at: Date.now(),
-  });
+  if (!current) return;
+  const packet = await buildUnlockedPacket(current);
+  if (packet) broadcastSync(packet);
 }
 
 /** Minta kunci brankas dari tab lain yang sedang terbuka (bila tab ini terkunci). */
@@ -700,32 +675,14 @@ async function adoptUnlocked(message: VaultSyncUnlocked): Promise<void> {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
   const blob = readBlob(message.keyName);
   if (!blob) return;
-  let raw: Uint8Array | null = null;
   try {
-    const deviceKey = await getDeviceKey();
-    raw = new Uint8Array(
-      await globalThis.crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: b64ToBytes(message.iv) as BufferSource },
-        deviceKey,
-        b64ToBytes(message.data) as BufferSource,
-      ),
-    );
+    const secrets = await decryptSecretsForDevice(message.iv, message.data);
     if (session) return;
     if (vaultKeyName() !== message.keyName) return;
-    // Kunci hasil adopsi juga non-ekstraktabel; paket bersampul ikut disimpan di memori agar
-    // tab ini bisa meneruskan kunci ke tab lain.
-    const key = await importDataKey(raw);
-    const secrets = await decryptBlobWithKey(blob, key, 'Kunci brankas dari tab lain tidak cocok.');
-    if (session) return;
-    if (vaultKeyName() !== message.keyName) return;
-    beginSession(
-      { key, salt: b64ToBytes(blob.salt), iter: blob.iter, keyName: message.keyName, deviceWrap: { iv: message.iv, data: message.data } },
-      secrets,
-    );
+    // Sesi baca: rahasia ada di memori, tetapi kunci brankas tidak pernah ikut berpindah.
+    beginSession({ key: null, keyName: message.keyName }, secrets);
   } catch {
-    /* paket rusak, brankas sudah berganti, atau kunci perangkat berbeda: tab tetap terkunci */
-  } finally {
-    raw?.fill(0);
+    /* paket rusak atau kunci perangkat berbeda: tab tetap terkunci */
   }
 }
 
@@ -739,7 +696,7 @@ async function handleSyncMessage(data: unknown): Promise<void> {
     return;
   }
   if (message.t === 'request') {
-    if (session && session.keyName === keyName) announceUnlocked();
+    if (session && session.keyName === keyName) void announceUnlocked();
     else replyFromParked(keyName);
     return;
   }
@@ -780,7 +737,7 @@ export function closeVaultSync(): void {
   syncInitialized = false;
 }
 
-/** Kunci sesi CryptoKey yang aktif bila brankas terbuka (selalu non-ekstraktabel). */
+/** Kunci sesi CryptoKey yang aktif bila brankas terbuka di tab ini (selalu non-ekstraktabel). */
 export function getSessionKey(): CryptoKey | null {
   return session?.key ?? null;
 }
