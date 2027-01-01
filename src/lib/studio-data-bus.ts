@@ -1,6 +1,7 @@
 /** Bus data antar studio dengan enkripsi otomatis menggunakan kunci brankas. */
 
 import { vaultStatus, encryptDataWithSessionKey, decryptDataWithSessionKey } from './secret-vault';
+import { laporkanGagalSimpan } from './store';
 import type { StudioResult } from './studio-save';
 
 const K_BUS = 'superai.studio-bus.v1';
@@ -36,7 +37,11 @@ export async function busSend(message: BusMessage): Promise<void> {
     }
   }
 
-  localStorage.setItem(K_BUS, payload);
+  try {
+    localStorage.setItem(K_BUS, payload);
+  } catch (e) {
+    laporkanGagalSimpan('Bus data studio', e);
+  }
 }
 
 export async function busRead(): Promise<StudioResult | null> {

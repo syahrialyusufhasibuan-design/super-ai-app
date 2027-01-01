@@ -10,6 +10,7 @@
 import { vaultStatus } from './secret-vault';
 import { busSendResult } from './studio-data-bus';
 import { vaultSave } from './vault-integration';
+import { laporkanGagalSimpan } from './store';
 
 export interface IntegrationStatus {
   vault: 'none' | 'locked' | 'unlocked';
@@ -21,8 +22,13 @@ export interface IntegrationStatus {
 /** Dapatkan status integrasi keseluruhan */
 export function getIntegrationStatus(): IntegrationStatus {
   const vault = vaultStatus();
-  const raw = localStorage.getItem('superai.studio-connections.v1');
-  const connections = raw ? JSON.parse(raw) : [];
+  let connections: any[] = [];
+  try {
+    const raw = localStorage.getItem('superai.studio-connections.v1');
+    connections = raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    laporkanGagalSimpan('Status integrasi', e);
+  }
 
   return {
     vault,
@@ -36,8 +42,16 @@ export function getIntegrationStatus(): IntegrationStatus {
 export async function syncStudioEverywhere(studio: string, data: any): Promise<void> {
   if (typeof window === 'undefined') return;
 
-  await busSendResult(studio, data);
-  await vaultSave(`studio:${studio}`, data);
+  try {
+    await busSendResult(studio, data);
+  } catch (e) {
+    laporkanGagalSimpan('Sinkron studio ke bus', e);
+  }
+  try {
+    await vaultSave(`studio:${studio}`, data);
+  } catch (e) {
+    laporkanGagalSimpan('Simpan vault studio', e);
+  }
 }
 
 /** Cek apakah vault terbuka dan siap digunakan */

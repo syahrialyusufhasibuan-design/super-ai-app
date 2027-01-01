@@ -4,6 +4,7 @@
  */
 
 import type { ConnectionId } from './connections';
+import { laporkanGagalSimpan } from './store';
 
 const K_STUDIO_CONNECTIONS = 'superai.studio-connections.v1';
 
@@ -25,7 +26,9 @@ export function saveStudioConnection(conn: StudioConnection): void {
     if (idx >= 0) conns[idx] = conn;
     else conns.push(conn);
     localStorage.setItem(K_STUDIO_CONNECTIONS, JSON.stringify(conns));
-  } catch {}
+  } catch (e) {
+    laporkanGagalSimpan('Koneksi studio', e);
+  }
 }
 
 /** Ambil semua koneksi studio */

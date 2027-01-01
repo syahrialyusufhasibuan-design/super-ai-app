@@ -4,6 +4,7 @@
  */
 
 import { vaultStatus, encryptDataWithSessionKey, decryptDataWithSessionKey } from './secret-vault';
+import { laporkanGagalSimpan } from './store';
 
 const K_VAULT_PREFIX = 'superai.vault-data.';
 
@@ -20,7 +21,8 @@ export async function vaultSave(key: string, data: unknown): Promise<boolean> {
       localStorage.setItem(K_VAULT_PREFIX + key, json);
     }
     return true;
-  } catch {
+  } catch (e) {
+    laporkanGagalSimpan(`Vault data ${key}`, e);
     return false;
   }
 }
