@@ -5,6 +5,7 @@ import { Bot, Check, Download, Eye, ExternalLink, Loader2, Search, Sparkles, Tra
 import { AI_STUDIOS, AI_STUDIO_GROUPS, aiStudio, aiStudioHandoff, type AiStudioDef, type AiStudioHandoff } from '@/lib/ai-studios';
 import { quickText } from '@/lib/providers';
 import { clearStudioResult, loadStudioInputs, loadStudioResult, saveStudioInputs, saveStudioResult } from '@/lib/studio-save';
+import { busSendResult, busGetLatest } from '@/lib/studio-data-bus';
 import { parseStudioFile, serializeStudioFile } from '@/lib/studio-file';
 import { downloadReport, safeFileName } from '@/lib/file-io';
 import type { PromptSeed, Settings } from '@/lib/types';
@@ -188,6 +189,8 @@ export default function AiStudioHub({ settings, seed, onSeedApplied, onSendToStu
       const res = await quickText(brief.trim(), settings, active.system, ctrl.signal);
       setOut(res);
       saveStudioResult(storeKey(active.id), res);
+      // Kirim hasil ke bus data antar studio
+      busSendResult(active.id, res).catch(() => {});
     } catch (e) {
       setErr(ctrl.signal.aborted ? 'Permintaan AI dibatalkan.' : e instanceof Error ? e.message : 'Gagal membuat hasil.');
     } finally {
