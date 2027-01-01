@@ -36,23 +36,29 @@ export async function vaultRead<T>(key: string): Promise<T | null> {
     const raw = localStorage.getItem(K_VAULT_PREFIX + key);
     if (!raw) return null;
 
-    // Cek format terenkripsi
-    if (raw.startsWith('iv:')) {
+    // Coba baca sebagai plaintext JSON terlebih dahulu.
+    // Data plaintext harus tetap terbaca walau vault terkunci.
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      // Bukan JSON plaintext, lanjut cek format terenkripsi (ivB64:dataB64).
+    }
+
+    const colonIdx = raw.indexOf(':');
+    if (colonIdx > 0) {
       const vault = vaultStatus();
       if (vault === 'unlocked') {
         try {
-          const parts = raw.slice(3).split(':');
-          if (parts.length === 2) {
-            const decrypted = await decryptDataWithSessionKey(parts[0], parts[1]);
-            if (decrypted) return JSON.parse(decrypted) as T;
-          }
-        } catch {}
+          const ivB64 = raw.slice(0, colonIdx);
+          const dataB64 = raw.slice(colonIdx + 1);
+          const decrypted = await decryptDataWithSessionKey(ivB64, dataB64);
+          if (decrypted) return JSON.parse(decrypted) as T;
+        } catch {
+          return null;
+        }
       }
-      return null;
     }
-
-    // Format plaintext
-    return JSON.parse(raw) as T;
+    return null;
   } catch {
     return null;
   }

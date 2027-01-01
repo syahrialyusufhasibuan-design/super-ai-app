@@ -44,25 +44,29 @@ export async function busRead(): Promise<StudioResult | null> {
     const raw = localStorage.getItem(K_BUS);
     if (!raw) return null;
 
-    // Cek format terenkripsi (awal iv:)
-    if (raw.startsWith('iv:')) {
+    // Coba baca sebagai plaintext JSON terlebih dahulu.
+    try {
+      return JSON.parse(raw);
+    } catch {
+      // Bukan JSON plaintext, lanjut cek format terenkripsi.
+    }
+
+    // Format terenkripsi (ivB64:dataB64)
+    const colonIdx = raw.indexOf(':');
+    if (colonIdx > 0) {
       const vault = vaultStatus();
       if (vault === 'unlocked') {
         try {
-          const parts = raw.slice(3).split(':');
-          if (parts.length === 2) {
-            const decrypted = await decryptDataWithSessionKey(parts[0], parts[1]);
-            if (decrypted) return JSON.parse(decrypted);
-          }
+          const ivB64 = raw.slice(0, colonIdx);
+          const dataB64 = raw.slice(colonIdx + 1);
+          const decrypted = await decryptDataWithSessionKey(ivB64, dataB64);
+          if (decrypted) return JSON.parse(decrypted);
         } catch {
-          // Dekripsi gagal, kembalikan null
+          return null;
         }
       }
-      return null;
     }
-
-    // Format plaintext
-    return JSON.parse(raw);
+    return null;
   } catch {
     return null;
   }
@@ -76,21 +80,27 @@ export async function busGetHistory(): Promise<StudioResult[]> {
     const raw = localStorage.getItem(K_BUS);
     if (!raw) return [];
 
-    if (raw.startsWith('iv:')) {
+    // Coba baca sebagai plaintext JSON terlebih dahulu.
+    try {
+      return [JSON.parse(raw)];
+    } catch {
+      // Bukan JSON plaintext, lanjut cek format terenkripsi.
+    }
+
+    // Format terenkripsi (ivB64:dataB64)
+    const colonIdx = raw.indexOf(':');
+    if (colonIdx > 0) {
       const vault = vaultStatus();
       if (vault === 'unlocked') {
         try {
-          const parts = raw.slice(3).split(':');
-          if (parts.length === 2) {
-            const decrypted = await decryptDataWithSessionKey(parts[0], parts[1]);
-            if (decrypted) return [JSON.parse(decrypted)];
-          }
+          const ivB64 = raw.slice(0, colonIdx);
+          const dataB64 = raw.slice(colonIdx + 1);
+          const decrypted = await decryptDataWithSessionKey(ivB64, dataB64);
+          if (decrypted) return [JSON.parse(decrypted)];
         } catch {}
       }
-      return [];
     }
-
-    return [JSON.parse(raw)];
+    return [];
   } catch {
     return [];
   }
