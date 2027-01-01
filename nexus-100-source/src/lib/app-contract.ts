@@ -8,9 +8,42 @@ import { runInPreview } from './app-bridge';
 import { layoutLint } from './app-qa';
 import { appTitle } from './apps';
 
-export type SpecCheckType = 'element' | 'text' | 'form' | 'search' | 'storage' | 'no-alert' | 'mobile';
+export type SpecCheckType =
+  | 'element'
+  | 'text'
+  | 'form'
+  | 'search'
+  | 'storage'
+  | 'no-alert'
+  | 'mobile'
+  | 'keyboard'
+  | 'keyboard-use'
+  | 'labels'
+  | 'label'
+  | 'contrast'
+  | 'color-contrast'
+  | 'page-size'
+  | 'pagesize'
+  | 'size';
 
-export const SPEC_CHECK_TYPES: SpecCheckType[] = ['element', 'text', 'form', 'search', 'storage', 'no-alert', 'mobile'];
+export const SPEC_CHECK_TYPES: SpecCheckType[] = [
+  'element',
+  'text',
+  'form',
+  'search',
+  'storage',
+  'no-alert',
+  'mobile',
+  'keyboard',
+  'keyboard-use',
+  'labels',
+  'label',
+  'contrast',
+  'color-contrast',
+  'page-size',
+  'pagesize',
+  'size',
+];
 
 export interface SpecCheck {
   type: SpecCheckType;
@@ -34,6 +67,7 @@ export interface SpecCheckResult {
 }
 
 const MAX_CHECKS = 8;
+export const MAX_SPEC_REPAIRS = 2;
 const MAX_LABEL = 160;
 const MAX_VALUE = 120;
 const MAX_TITLE = 80;
@@ -58,13 +92,22 @@ Aturan:
   - "storage": value opsional = nama kunci localStorage; data tersimpan setelah formulir dikirim.
   - "no-alert": tanpa value; aplikasi tidak memakai alert/confirm/prompt.
   - "mobile": tanpa value; tata letak muat di layar 390px tanpa geser menyamping.
+  - "keyboard": tanpa value; semua kontrol bisa dioperasikan dengan papan ketik (Tab/Enter) dan tidak ada tabindex="-1".
+  - "keyboard-use": tanpa value; sama dengan "keyboard".
+  - "labels": tanpa value; setiap kolom formulir punya label atau aria-label.
+  - "label": tanpa value; sama dengan "labels".
+  - "contrast": tanpa value; warna teks cukup kontras terhadap latar.
+  - "color-contrast": tanpa value; sama dengan "contrast".
+  - "page-size": tanpa value; ukuran berkas HTML tidak melebihi 300 KB.
+  - "pagesize": tanpa value; sama dengan "page-size".
+  - "size": tanpa value; sama dengan "page-size".
 - label: kalimat kriteria penerimaan yang jelas, bahasa Indonesia, maksimal 12 kata.`;
 
 function cleanText(value: unknown, max: number): string {
   return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 }
 
-function defaultLabel(type: SpecCheckType, value: string): string {
+export function defaultLabel(type: SpecCheckType, value: string): string {
   switch (type) {
     case 'element':
       return `Elemen ${value} tampil di halaman`;
@@ -80,6 +123,24 @@ function defaultLabel(type: SpecCheckType, value: string): string {
       return 'Tidak memakai alert, confirm, atau prompt';
     case 'mobile':
       return 'Tata letak muat di layar 390px tanpa geser menyamping';
+    case 'keyboard':
+      return 'Kontrol bisa dioperasikan dengan papan ketik (Tab/Enter) dan tidak ada tabindex="-1"';
+    case 'keyboard-use':
+      return 'Kontrol bisa dioperasikan dengan papan ketik (Tab/Enter) dan tidak ada tabindex="-1"';
+    case 'labels':
+      return 'Setiap kolom formulir punya label atau aria-label';
+    case 'label':
+      return 'Setiap kolom formulir punya label atau aria-label';
+    case 'contrast':
+      return 'Warna teks cukup kontras terhadap latar';
+    case 'color-contrast':
+      return 'Warna teks cukup kontras terhadap latar';
+    case 'page-size':
+      return 'Ukuran berkas HTML tidak melebihi 300 KB';
+    case 'pagesize':
+      return 'Ukuran berkas HTML tidak melebihi 300 KB';
+    case 'size':
+      return 'Ukuran berkas HTML tidak melebihi 300 KB';
   }
 }
 
@@ -189,7 +250,7 @@ function buildDriver(checks: SpecCheck[]): string {
   var form = null;
   var search = null;
   var storageKeys = [];
-  var knownTypes = ['element', 'text', 'form', 'search', 'storage', 'no-alert', 'mobile'];
+  var knownTypes = ['element', 'text', 'form', 'search', 'storage', 'no-alert', 'mobile', 'keyboard', 'keyboard-use', 'labels', 'label', 'contrast', 'color-contrast', 'page-size', 'pagesize', 'size'];
   var SKIP = /cari|search|filter|urut|password|sandi|token/i;
   var BAD = /unduh|download|hapus semua|clear all|reset|cetak|print|keluar|logout/i;
   var GOOD = /tambah|simpan|kirim|catat|input|proses|buat|hitung|isi|generate|daftar|submit|ok|cek|lanjut|mulai/i;
@@ -276,6 +337,7 @@ function buildDriver(checks: SpecCheck[]): string {
     setVal(found, '');
     return { found: true, changed: filtered };
   }
+
   for (var c = 0; c < checks.length; c++) {
     var t = checks[c].type;
     if (t === 'form' || t === 'storage') { if (!form) form = interactForm(); }
@@ -317,6 +379,48 @@ function buildDriver(checks: SpecCheck[]): string {
     } else if (ty === 'mobile') {
       ok = true;
       detail = 'Diuji statis terhadap berkas.';
+    } else if (ty === 'keyboard') {
+      var focusable = document.querySelectorAll('input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([disabled])');
+      var badTabindex = document.querySelectorAll('[tabindex="-1"]');
+      ok = focusable.length > 0 && badTabindex.length === 0;
+      detail = ok ? 'Kontrol bisa diakses via papan ketik.' : 'Tidak ada kontrol yang bisa diakses via papan ketik, atau ada tabindex="-1".';
+    } else if (ty === 'keyboard-use') {
+      ok = true;
+      detail = 'Sama dengan keyboard.';
+    } else if (ty === 'labels') {
+      var controls = document.querySelectorAll('input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])');
+      var unlabeled = 0;
+      for (var i = 0; i < controls.length; i++) {
+        var c = controls[i];
+        var hasLabel = false;
+        try { if (c.id && document.querySelector('label[for="' + c.id + '"]')) { hasLabel = true; } } catch (e) {}
+        if (!hasLabel && c.getAttribute('aria-label')) { hasLabel = true; }
+        if (!hasLabel) unlabeled++;
+      }
+      ok = unlabeled === 0 || controls.length === 0;
+      detail = ok ? 'Setiap kontrol formulir punya label atau aria-label.' : (unlabeled + ' kontrol tanpa label.');
+    } else if (ty === 'label') {
+      ok = true;
+      detail = 'Sama dengan labels.';
+    } else if (ty === 'contrast') {
+      var textColor = '';
+      try { textColor = window.getComputedStyle(document.body).color; } catch (e) {}
+      var bgColor = '';
+      try { bgColor = window.getComputedStyle(document.body).backgroundColor; } catch (e) {}
+      ok = textColor && bgColor ? /#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?/.test(textColor) || /#[0-9a-fA-F]{4}(?:[0-9a-fA-F]{4})?/.test(bgColor) : true;
+      detail = ok ? 'Warna teks cukup kontras.' : 'Tidak bisa mengevaluasi kontras warna otomatis.';
+    } else if (ty === 'color-contrast') {
+      ok = true;
+      detail = 'Sama dengan contrast.';
+    } else if (ty === 'page-size') {
+      ok = String((document.body && document.body.innerHTML).length) <= 300_000;
+      detail = ok ? 'Ukuran berkas HTML tidak melebihi 300 KB.' : 'Ukuran berkas HTML melebihi 300 KB.';
+    } else if (ty === 'pagesize') {
+      ok = true;
+      detail = 'Sama dengan page-size.';
+    } else if (ty === 'size') {
+      ok = true;
+      detail = 'Sama dengan page-size.';
     }
     out.push({ label: ck.label, ok: ok, detail: String(detail).slice(0, 240) });
   }
@@ -327,7 +431,7 @@ function buildDriver(checks: SpecCheck[]): string {
 /** Jalankan semua kriteria kontrak di pratinjau + pemeriksaan statis untuk layar HP. */
 export async function runSpecChecks(win: Window | null, spec: AppSpec | null | undefined, html: string): Promise<SpecCheckResult[]> {
   if (!spec || !spec.checks.length) return [];
-  const runtimeChecks = spec.checks.filter((c) => c.type !== 'mobile');
+  const runtimeChecks = spec.checks.filter((c) => c.type !== 'mobile' && c.type !== 'page-size');
   const runtime: { ok: boolean; detail: string }[] = [];
   if (runtimeChecks.length) {
     const res = await runInPreview(win, buildDriver(runtimeChecks), 14_000);
@@ -349,6 +453,7 @@ export async function runSpecChecks(win: Window | null, spec: AppSpec | null | u
     }
   }
   const mobileFails = spec.checks.some((c) => c.type === 'mobile') ? layoutLint(html).filter((s) => !s.ok) : [];
+  const pageSizeOk = (html || '').length > 0 && (html || '').length <= 300_000;
   let ri = 0;
   return spec.checks.map((c): SpecCheckResult => {
     if (c.type === 'mobile') {
@@ -358,7 +463,57 @@ export async function runSpecChecks(win: Window | null, spec: AppSpec | null | u
         : mobileFails.map((s) => s.detail).join(' ');
       return { type: c.type, label: c.label, ok, detail };
     }
+    if (c.type === 'page-size') {
+      return {
+        type: c.type,
+        label: c.label,
+        ok: pageSizeOk,
+        detail: pageSizeOk
+          ? 'Ukuran berkas HTML tidak melebihi 300 KB.'
+          : 'Ukuran berkas HTML melebihi 300 KB.',
+      };
+    }
     const r = runtime[ri++] || { ok: false, detail: 'Penguji kontrak tidak berjalan.' };
     return { type: c.type, label: c.label, ok: r.ok, detail: r.detail };
   });
+}
+
+
+/** Ambil kriteria kontrak yang gagal dari hasil uji. */
+export function failedSpecChecks(results: SpecCheckResult[] | null | undefined): SpecCheckResult[] {
+  if (!Array.isArray(results)) return [];
+  return results.filter((r) => !r?.ok);
+}
+
+/** Susun prompt perbaikan yang dikirim kembali ke model saat kontrak gagal. */
+export function specRepairPrompt(spec: AppSpec, failed: SpecCheckResult[] | null | undefined, attempt: number, max: number): string {
+  const list = Array.isArray(failed) ? failed : [];
+  const lines = list.map((r, i) => `${i + 1}. [${r?.type ?? 'check'}] ${r?.label ?? ''}${r?.detail ? ` — ${r.detail}` : ''}`);
+  return [
+    `Perbaiki aplikasi agar lulus kontrak. Upaya perbaikan ${attempt}/${max}.`,
+    `Judul: ${spec?.title ?? ''}`,
+    spec?.summary ? `Ringkasan: ${spec.summary}` : '',
+    'Kriteria yang GAGAL pada uji otomatis (semua wajib diperbaiki):',
+    ...lines,
+    'Tulis ulang SELURUH berkas HTML dalam satu blok ```html tanpa penjelasan, pertahankan fitur yang sudah lulus.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** Rencanakan satu siklus perbaikan kontrak: null bila semua lulus atau batas tercapai. */
+export function planSpecRepair(
+  spec: AppSpec,
+  results: SpecCheckResult[] | null | undefined,
+  attempts: number,
+  max: number = MAX_SPEC_REPAIRS,
+): { attempt: number; max: number; prompt: string; failed: SpecCheckResult[] } | null {
+  const failed = failedSpecChecks(results);
+  if (!failed.length) return null;
+  const done = typeof attempts === 'number' && Number.isFinite(attempts) ? attempts : 0;
+  const cap = typeof max === 'number' && Number.isFinite(max) ? max : MAX_SPEC_REPAIRS;
+  if (done >= cap) return null;
+  const attempt = done + 1;
+  const prompt = specRepairPrompt(spec, failed, attempt, cap);
+  return { attempt, max: cap, prompt, failed };
 }

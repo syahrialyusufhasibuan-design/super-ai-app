@@ -155,6 +155,7 @@ test('Studio Aplikasi Pro: template Marketplace Siap Pakai menyimpan keranjang, 
 });
 
 test('Studio Aplikasi Pro: kontrak dibuat sebelum HTML lalu uji otomatis mencocokkannya', async ({ page }) => {
+  test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
 
@@ -178,6 +179,18 @@ test('Studio Aplikasi Pro: kontrak dibuat sebelum HTML lalu uji otomatis mencoco
     '<script>(function(){var d=[];try{d=JSON.parse(localStorage.getItem("uji-kontrak")||"[]")}catch(e){}var list=document.getElementById("daftar");function render(){list.innerHTML=d.map(function(x){return "<li>"+x+"</li>"}).join("")}render();document.getElementById("form").addEventListener("submit",function(ev){ev.preventDefault();var v=document.getElementById("nama").value.trim();if(!v)return;d.push(v);localStorage.setItem("uji-kontrak",JSON.stringify(d));render();document.getElementById("nama").value="";});})();</script>',
     '</main></body></html>',
   ].join('');
+  const htmlFixed = [
+    '<!doctype html>',
+    '<html lang="id"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<title>Uji Kontrak</title></head><body><main>',
+    '<h1>Uji Kontrak</h1>',
+    '<div id="tidak-ada"></div>',
+    '<form id="form"><label for="nama">Nama</label><input id="nama" name="nama"><button type="submit">Tambah</button></form>',
+    '<ul id="daftar" aria-live="polite"></ul>',
+    '<script>(function(){var d=[];try{d=JSON.parse(localStorage.getItem("uji-kontrak")||"[]")}catch(e){}var list=document.getElementById("daftar");function render(){list.innerHTML=d.map(function(x){return "<li>"+x+"</li>"}).join("")}render();document.getElementById("form").addEventListener("submit",function(ev){ev.preventDefault();var v=document.getElementById("nama").value.trim();if(!v)return;d.push(v);localStorage.setItem("uji-kontrak",JSON.stringify(d));render();document.getElementById("nama").value="";});})();</script>',
+    '</main></body></html>',
+  ].join('');
   const sse = (text: string) =>
     ['event: delta', `data: ${JSON.stringify({ text })}`, '', 'event: done', `data: ${JSON.stringify({ chars: text.length })}`, '', ''].join('\n');
 
@@ -188,6 +201,10 @@ test('Studio Aplikasi Pro: kontrak dibuat sebelum HTML lalu uji otomatis mencoco
     bodies.push(body);
     if (body.includes('@@KONTRAK_SPEC')) {
       await route.fulfill({ status: 200, contentType: 'text/event-stream; charset=utf-8', body: sse(`\`\`\`json\n${spec}\n\`\`\``) });
+      return;
+    }
+    if (body.includes('GAGAL pada uji otomatis')) {
+      await route.fulfill({ status: 200, contentType: 'text/event-stream; charset=utf-8', body: sse(`\`\`\`html\n${htmlFixed}\n\`\`\``) });
       return;
     }
     // Permintaan HTML baru boleh dilayani setelah kontrak terlihat di layar.
@@ -210,22 +227,22 @@ test('Studio Aplikasi Pro: kontrak dibuat sebelum HTML lalu uji otomatis mencoco
   await expect(page.getByTestId('app-contract-check')).toHaveCount(3);
   expect(contractVisibleBeforeHtml).toBe(true);
 
-  // HTML jadi dan pratinjau berjalan.
+  // HTML pertama jadi dan pratinjau berjalan.
   const frame = page.frameLocator('iframe[title^="Pratinjau"]');
   await expect(frame.getByRole('heading', { name: 'Uji Kontrak' })).toBeVisible({ timeout: 15000 });
 
-  // Uji otomatis dijalankan terhadap kontrak: dua lulus, satu gagal karena elemen tidak ada.
+  // Uji otomatis pertama gagal pada #tidak-ada, lalu perbaikan otomatis memperbaikinya.
   await page.getByTestId('app-view-qa').click();
-  await expect(page.getByTestId('app-contract-check').nth(0)).toHaveAttribute('data-ok', 'true', { timeout: 20000 });
+  await expect(page.getByTestId('app-contract-check').nth(0)).toHaveAttribute('data-ok', 'true', { timeout: 90000 });
   await expect(page.getByTestId('app-contract-check').nth(1)).toHaveAttribute('data-ok', 'true');
-  await expect(page.getByTestId('app-contract-check').nth(2)).toHaveAttribute('data-ok', 'false');
-  await expect(page.getByText('Kontrak: Elemen wajib #tidak-ada ada.', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('app-contract-check').nth(2)).toHaveAttribute('data-ok', 'true');
 
-  // Urutan panggilan AI: kontrak dulu, baru HTML yang memuat kriteria kontrak.
-  expect(bodies.length).toBe(2);
+  // Urutan panggilan AI: kontrak dulu, HTML buruk, lalu perbaikan kontrak.
+  expect(bodies.length).toBe(3);
   expect(bodies[0]).toContain('@@KONTRAK_SPEC');
   expect(bodies[1]).toContain('KONTRAK APLIKASI');
   expect(bodies[1]).toContain('Elemen wajib #tidak-ada ada');
+  expect(bodies[2]).toContain('GAGAL pada uji otomatis');
 
   expect(errors).toEqual([]);
 });

@@ -54,7 +54,7 @@ import { downloadReport, parseProjectJson, readProjectFile, safeFileName, unique
 import { qaToPrompt, runMobileAudit, runQa, summarize, type QaReport } from '@/lib/app-qa';
 import { AI_APP_TEMPLATES, TEMPLATES, WEBSITE_TEMPLATES, withTemplate } from '@/lib/templates';
 import { READY_TEMPLATES, type ReadyTemplate } from '@/lib/ready-templates';
-import { defaultSpec, normalizeSpec, resolveAppSpec, runSpecChecks, SPEC_PROMPT, specToPrompt, type AppSpec, type SpecCheckResult } from '@/lib/app-contract';
+import { defaultSpec, failedSpecChecks, MAX_SPEC_REPAIRS, normalizeSpec, planSpecRepair, resolveAppSpec, runSpecChecks, SPEC_PROMPT, specToPrompt, type AppSpec, type SpecCheckResult } from '@/lib/app-contract';
 import { usePromptSeed } from '@/lib/hooks';
 import { useWorkspaceAiAttachments, WorkspaceAttachmentDock } from './WorkspaceAttachments';
 import { useStudioSendResult } from './SendToServiceBar';
@@ -148,6 +148,14 @@ export default function AppStudio({
   const [contract, setContract] = useState<AppSpec | null>(null);
   const [specResults, setSpecResults] = useState<SpecCheckResult[] | null>(null);
   const testSpec = useRef<AppSpec | null>(null);
+  const autoRepairSpec = useRef<AppSpec | null>(null);
+  const repairState = useRef<{ attempts: number }>({ attempts: 0 });
+  const repairExhausted = useRef<boolean>(false);
+  const resetAutoRepair = () => {
+    autoRepairSpec.current = null;
+    repairState.current = { attempts: 0 };
+    repairExhausted.current = false;
+  };
   const [harness, setHarness] = useState<{ key: string; html: string; seed: AppSeed; stage: 'qa' | 'mobile' } | null>(null);
 
   useStudioSendResult({
@@ -268,6 +276,10 @@ export default function AppStudio({
 
   const test = (why: 'auto' | 'manual', target = project) => {
     if (!target) return;
+    if (why === 'manual') {
+      repairState.current = { attempts: 0 };
+      repairExhausted.current = false;
+    }
     testSpec.current = target.spec ?? null;
     setSpecResults(null);
     desktopQa.current = null;
@@ -408,6 +420,30 @@ export default function AppStudio({
     ctrl.current = null;
   };
 
+  // Perbaikan kontrak otomatis: bila uji kontrak gagal, kirim kriteria yang gagal ke model dan ulangi.
+  useEffect(() => {
+    if (preset !== 'pro') return;
+    if (busy || qaBusy) return;
+    if (!project || !contract || !specResults) return;
+    if (!(project.spec === autoRepairSpec.current && contract === project.spec)) return;
+    if (repairExhausted.current) return;
+    const plan = planSpecRepair(contract, specResults, repairState.current.attempts, MAX_SPEC_REPAIRS);
+    if (!plan) {
+      if (failedSpecChecks(specResults).length === 0) {
+        repairState.current = { attempts: 0 };
+        repairExhausted.current = false;
+      } else {
+        repairExhausted.current = true;
+        setNote(`Kontrak masih gagal setelah ${MAX_SPEC_REPAIRS} perbaikan otomatis. Periksa manual.`);
+      }
+      return;
+    }
+    repairState.current = { attempts: plan.attempt };
+    setNote(`Perbaikan kontrak otomatis ${plan.attempt}/${plan.max}…`);
+    void ask([...project.messages, { role: 'user', content: plan.prompt }], project, '', `Perbaikan kontrak otomatis ${plan.attempt}/${plan.max}`, contract);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preset, project, contract, specResults, busy, qaBusy]);
+
   /** Muat template siap pakai tanpa AI: proyek tersimpan, pratinjau berjalan, uji otomatis dimulai. */
   const pakaiTemplateSiap = (tpl: ReadyTemplate) => {
     if (busy) return;
@@ -427,6 +463,7 @@ export default function AppStudio({
     setProject(app);
     setContract(tplSpec);
     setSpecResults(null);
+    resetAutoRepair();
     setIdea(tpl.prompt);
     setPublish(null);
     setQa(null);
@@ -489,6 +526,9 @@ export default function AppStudio({
     }
     setContract(spec);
     setSpecResults(null);
+    autoRepairSpec.current = spec;
+    repairState.current = { attempts: 0 };
+    repairExhausted.current = false;
     setNote('Kontrak aplikasi siap. AI menulis aplikasi sesuai kontrak — 1-2 menit pada penyedia gratis.');
     void ask([{ role: 'user', content: `${specToPrompt(spec)}\n\nIDE APLIKASI:\n${brief}` }], null, '', 'Kontrak aplikasi', spec);
   };
@@ -515,11 +555,15 @@ export default function AppStudio({
 
   const revise = (instruction: string) => {
     if (!project || !instruction.trim()) return setError('Tulis instruksi perbaikannya.');
+    repairState.current = { attempts: 0 };
+    repairExhausted.current = false;
     void ask([...project.messages, { role: 'user', content: instruction.trim() }], project, '', 'Perubahan lewat chat');
   };
 
   const review = () => {
     if (!project) return;
+    repairState.current = { attempts: 0 };
+    repairExhausted.current = false;
     void ask(
       [
         ...project.messages,
@@ -557,6 +601,8 @@ export default function AppStudio({
 
   const fixFromQa = () => {
     if (!project || !qa) return;
+    repairState.current = { attempts: 0 };
+    repairExhausted.current = false;
     void ask([...project.messages, { role: 'user', content: qaToPrompt(qa) }], project, '', 'Perbaikan hasil uji otomatis');
   };
 
@@ -680,6 +726,7 @@ export default function AppStudio({
       setProject(next[0] || app);
       setContract(app.spec ?? null);
       setSpecResults(null);
+      resetAutoRepair();
       setNonce((n) => n + 1);
       setNote('Proyek diimpor. Kode dipulihkan; data aplikasi (localStorage) tidak ikut.');
     } catch (e) {
@@ -897,6 +944,7 @@ export default function AppStudio({
                       setProject(a);
                       setContract(a.spec ?? null);
                       setSpecResults(null);
+                      resetAutoRepair();
                       setPublish(a.publish ? { url: a.publish.url, siteId: a.publish.siteId, warnings: [] } : null);
                       setView('preview');
                       setNonce((n) => n + 1);

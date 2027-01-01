@@ -37,12 +37,17 @@ const {
   SPEC_CHECK_TYPES,
   SPEC_MARKER,
   SPEC_PROMPT,
+  MAX_SPEC_REPAIRS,
   defaultSpec,
   normalizeSpec,
   parseAppSpec,
   resolveAppSpec,
   specToPrompt,
   summarizeSpecChecks,
+  failedSpecChecks,
+  specRepairPrompt,
+  planSpecRepair,
+  defaultLabel,
 } = await import('../src/lib/app-contract.ts');
 
 const JSON_SPEC = JSON.stringify({
@@ -157,4 +162,70 @@ test('Kontrak: ringkasan hasil menghitung lulus dan gagal', () => {
   const empty = summarizeSpecChecks([]);
   assert.equal(empty.ok, true);
   assert.equal(empty.total, 0);
+});
+
+test('Kontrak: MAX_SPEC_REPAIRS bernilai 2', () => {
+  assert.equal(MAX_SPEC_REPAIRS, 2);
+});
+
+test('Kontrak: failedSpecChecks mengembalikan hanya yang gagal', () => {
+  const results = [
+    { type: 'form', label: 'A', ok: true, detail: '' },
+    { type: 'search', label: 'B', ok: false, detail: 'tidak berubah' },
+  ];
+  const failed = failedSpecChecks(results);
+  assert.equal(failed.length, 1);
+  assert.equal(failed[0].label, 'B');
+  assert.equal(failedSpecChecks([]).length, 0);
+  assert.equal(failedSpecChecks(null).length, 0);
+});
+
+test('Kontrak: planSpecRepair null bila semua lulus atau batas tercapai', () => {
+  const spec = parseAppSpec(JSON_SPEC);
+  const allPass = [
+    { type: 'form', label: 'A', ok: true, detail: '' },
+  ];
+  assert.equal(planSpecRepair(spec, allPass, 0), null);
+  const failing = [
+    { type: 'search', label: 'Pencarian menyaring daftar', ok: false, detail: 'tidak berubah' },
+  ];
+  assert.equal(planSpecRepair(spec, failing, 2, 2), null);
+});
+
+test('Kontrak: planSpecRepair menyusun upaya dan prompt berisi kriteria gagal', () => {
+  const spec = parseAppSpec(JSON_SPEC);
+  const failing = [
+    { type: 'search', label: 'Pencarian menyaring daftar', ok: false, detail: 'tidak berubah' },
+  ];
+  const plan = planSpecRepair(spec, failing, 0);
+  assert.ok(plan);
+  assert.equal(plan.attempt, 1);
+  assert.equal(plan.max, 2);
+  assert.equal(plan.failed.length, 1);
+  assert.equal(plan.prompt.includes('GAGAL pada uji otomatis'), true);
+  assert.equal(plan.prompt.includes('Pencarian menyaring daftar'), true);
+  const plan2 = planSpecRepair(spec, failing, 1);
+  assert.ok(plan2);
+  assert.equal(plan2.attempt, 2);
+  const plan3 = planSpecRepair(spec, failing, 2);
+  assert.equal(plan3, null);
+});
+
+test('Kontrak: specRepairPrompt memuat penanda upaya dan kriteria gagal', () => {
+  const spec = parseAppSpec(JSON_SPEC);
+  const failed = [{ type: 'element', label: 'Elemen main', ok: false, detail: 'tidak ditemukan' }];
+  const prompt = specRepairPrompt(spec, failed, 1, 2);
+  assert.equal(prompt.includes('1/2'), true);
+  assert.equal(prompt.includes('GAGAL pada uji otomatis'), true);
+  assert.equal(prompt.includes('Elemen main'), true);
+});
+
+test('Kontrak: jenis pemeriksaan baru dikenali dan dinormalisasi', () => {
+  for (const t of ['keyboard', 'keyboard-use', 'labels', 'label', 'contrast', 'color-contrast', 'page-size', 'pagesize', 'size']) {
+    assert.equal(SPEC_CHECK_TYPES.includes(t), true, `jenis ${t} harus ada`);
+    const spec = normalizeSpec({ title: 'Baru', checks: [{ type: t, label: `Kriteria ${t}` }] });
+    assert.ok(spec, `kontrak dengan jenis ${t} harus sah`);
+    assert.equal(spec.checks[0].type, t);
+    assert.equal(typeof defaultLabel(t, ''), 'string');
+  }
 });
