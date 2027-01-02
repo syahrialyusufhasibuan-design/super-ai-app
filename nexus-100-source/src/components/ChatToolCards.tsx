@@ -1,9 +1,10 @@
 'use client';
 
-import { Download, Globe, Image as ImageIcon, Presentation } from 'lucide-react';
+import { Download, Globe, Image as ImageIcon, Presentation, Rocket, ExternalLink } from 'lucide-react';
 import type { ChatToolResult } from '@/lib/types';
 import { downloadFile } from '@/lib/file-io';
 import { downloadImageUrl } from '@/lib/media';
+import { publishPwa } from '@/lib/publish';
 
 const ICONS: Record<string, typeof ImageIcon> = {
   gambar: ImageIcon,
@@ -11,14 +12,24 @@ const ICONS: Record<string, typeof ImageIcon> = {
   website: Globe,
 };
 
+interface ChatToolCardsProps {
+  results?: ChatToolResult[];
+  /** Bila ada, tombol "Buka Studio Aplikasi" akan memanggil callback ini dengan appId. */
+  onOpenAppStudio?: (appId: string) => void;
+  /** Bila ada, tombol "Publikasikan" akan memanggil publishPwa dengan pengaturan ini. */
+  publishSettings?: { netlifyToken: string; onQuota: (ms: number) => void } | null;
+}
+
 /** Kartu hasil aksi studio yang dipanggil dari chat (gambar, slide, website). */
-export default function ChatToolCards({ results }: { results?: ChatToolResult[] }) {
+export default function ChatToolCards({ results, onOpenAppStudio, publishSettings }: ChatToolCardsProps) {
   if (!results?.length) return null;
   return (
     <div className="mt-2 space-y-2">
       {results.map((r, i) => {
         const Icon = ICONS[r.tool] ?? Globe;
         const gagal = Boolean(r.error);
+        const website = r.tool === 'website' && r.html;
+        const adaAppId = typeof r.appId === 'string' && r.appId.length > 0;
         return (
           <div
             key={`${r.tool}-${i}`}
@@ -44,7 +55,7 @@ export default function ChatToolCards({ results }: { results?: ChatToolResult[] 
                   <Download className="h-3 w-3" />
                 </button>
               ) : null}
-              {r.tool === 'website' && r.html ? (
+              {website && (
                 <button
                   type="button"
                   onClick={() => downloadFile(r.fileName || 'website.html', r.html!, 'text/html')}
@@ -53,7 +64,7 @@ export default function ChatToolCards({ results }: { results?: ChatToolResult[] 
                 >
                   <Download className="h-3 w-3" />
                 </button>
-              ) : null}
+              )}
               {r.tool === 'slide' && r.markdown ? (
                 <button
                   type="button"
@@ -62,6 +73,38 @@ export default function ChatToolCards({ results }: { results?: ChatToolResult[] 
                   title="Unduh teks slide"
                 >
                   <Download className="h-3 w-3" />
+                </button>
+              ) : null}
+              {website && adaAppId && onOpenAppStudio ? (
+                <button
+                  type="button"
+                  onClick={() => { const id = r.appId; if (id) onOpenAppStudio(id); }}
+                  className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[10px] text-emerald-200 hover:bg-emerald-500/20"
+                  title="Buka di Studio Aplikasi"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                </button>
+              ) : null}
+              {website && adaAppId && publishSettings?.netlifyToken ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const html = r.html;
+                    if (!html) return;
+                    void publishPwa({
+                      name: r.title,
+                      html,
+                      token: publishSettings.netlifyToken,
+                    }).then((res) => {
+                      if (res.url) {
+                        window.open(res.url, '_blank', 'noopener');
+                      }
+                    }).catch(() => undefined);
+                  }}
+                  className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-200 hover:bg-amber-500/20"
+                  title="Publikasikan satu klik ke HTTPS"
+                >
+                  <Rocket className="h-3 w-3" />
                 </button>
               ) : null}
             </div>
@@ -81,7 +124,7 @@ export default function ChatToolCards({ results }: { results?: ChatToolResult[] 
               </ol>
             ) : null}
 
-            {r.html ? (
+            {website ? (
               <details className="mt-2">
                 <summary className="cursor-pointer text-[11px] text-indigo-200">Pratinjau website</summary>
                 <iframe

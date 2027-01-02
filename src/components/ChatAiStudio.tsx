@@ -368,7 +368,7 @@ export default function ChatAiStudio({
                   {m.role === 'assistant' ? (
                     <>
                       <Markdown text={m.content} />
-                      <ChatToolCards results={m.toolResults} />
+                      <ChatToolCards results={m.toolResults} publishSettings={{ netlifyToken: settings.netlifyToken, onQuota: onQuota ? (ms: number) => onQuota(ms) : undefined } as any} />
                     </>
                   ) : (
                     <p className="whitespace-pre-wrap break-words">{m.content}</p>

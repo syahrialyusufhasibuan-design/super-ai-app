@@ -642,7 +642,11 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
                   </div>
                 ) : null}
                 <Markdown text={m.content} />
-                <ChatToolCards results={m.toolResults} />
+                <ChatToolCards
+                  results={m.toolResults}
+                  onOpenAppStudio={onSwitchTab ? (appId) => onSwitchTab('app') : undefined}
+                  publishSettings={onSwitchTab ? { netlifyToken: settings.netlifyToken, onQuota } : null}
+                />
                 {m.panel?.length ? <PanelBlock shots={m.panel} /> : null}
                 {m.sources?.length ? (
                   <details className="mt-3 rounded-xl border border-white/10 bg-black/20 p-2">
