@@ -30,6 +30,7 @@ import { auditHtml, auditToPrompt, QualityAudit } from '@/lib/quality-audit';
 
 import {
   appTitle,
+  appSpecOrNull,
   clearAppData,
   extractFragment,
   extractHtml,
@@ -177,7 +178,7 @@ export default function AppStudio({
     const saved = loadApps()[0];
     if (saved) {
       setProject(saved);
-      setContract(saved.spec ?? null);
+      setContract(appSpecOrNull(saved));
     }
     // Cetak biru dari Studio Desain menunggu di sini sekali saja.
     const hand = takeHandoff();
@@ -280,7 +281,7 @@ export default function AppStudio({
       repairState.current = { attempts: 0 };
       repairExhausted.current = false;
     }
-    testSpec.current = target.spec ?? null;
+    testSpec.current = appSpecOrNull(target);
     setSpecResults(null);
     desktopQa.current = null;
     setQaBusy(true);
@@ -288,7 +289,7 @@ export default function AppStudio({
     setHarness({ key: `${Date.now()}`, html: target.html, seed: loadAppData(target.id), stage: 'qa' });
   };
 
-  const ask = async (messages: Turn[], base: AppProject | null, seedHtml = '', revNote = '', spec: AppSpec | null = base?.spec ?? null) => {
+  const ask = async (messages: Turn[], base: AppProject | null, seedHtml = '', revNote = '', spec: AppSpec | null = base ? appSpecOrNull(base) : null) => {
     setBusy(true);
     setError(lampiranErrors.join('\n'));
     setNote('AI sedang menulis aplikasinya — 1-2 menit pada penyedia gratis.');
@@ -724,7 +725,7 @@ export default function AppStudio({
       const next = saveApp(app);
       setApps(next);
       setProject(next[0] || app);
-      setContract(app.spec ?? null);
+      setContract(appSpecOrNull(app));
       setSpecResults(null);
       resetAutoRepair();
       setNonce((n) => n + 1);
@@ -942,7 +943,7 @@ export default function AppStudio({
                   <button
                     onClick={() => {
                       setProject(a);
-                      setContract(a.spec ?? null);
+                      setContract(appSpecOrNull(a));
                       setSpecResults(null);
                       resetAutoRepair();
                       setPublish(a.publish ? { url: a.publish.url, siteId: a.publish.siteId, warnings: [] } : null);

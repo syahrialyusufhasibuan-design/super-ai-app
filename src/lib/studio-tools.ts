@@ -138,7 +138,7 @@ async function jalankanSlide(call: ToolCall, settings: Settings): Promise<ChatTo
   return result;
 }
 
-async function jalankanWebsite(call: ToolCall): Promise<ChatToolResult> {
+async function jalankanWebsite(call: ToolCall, options: ExecuteToolOptions): Promise<ChatToolResult> {
   const brief = arg(call, 'brief', 'prompt', 'deskripsi', 'topik', 'judul');
   if (!brief) throw new Error('Deskripsi website kosong. Tulis brief="..." pada baris alat.');
   const jenisArg = arg(call, 'jenis', 'tipe') as JenisAplikasi;
@@ -153,8 +153,47 @@ async function jalankanWebsite(call: ToolCall): Promise<ChatToolResult> {
     mime: 'text/html',
     html: hasil.html,
   };
+
+  const savedApp = await publishAppFromChat({
+    name: hasil.judul,
+    html: hasil.html,
+    prompt: brief,
+    settings: options.settings,
+    onQuota: options.onQuota,
+  });
+  result.appId = savedApp?.appId;
+  result.previewUrl = savedApp?.previewUrl;
   result.artifactId = await publishToolArtifact(result, hasil.html, 'text/html');
   return result;
+}
+
+interface PublishAppFromChatInput {
+  name: string;
+  html: string;
+  prompt: string;
+  settings: Settings;
+  onQuota?: (ms: number) => void;
+}
+
+async function publishAppFromChat(input: PublishAppFromChatInput): Promise<{ appId: string; previewUrl: string } | null> {
+  try {
+    const token = (input.settings as Settings & { netlifyToken?: string }).netlifyToken?.trim().toString() ?? '';
+    const res = await postJson<{ ok: boolean; appId?: string; previewUrl?: string; error?: string }>(
+      '/api/app-publish',
+      {
+        name: input.name,
+        html: input.html,
+        prompt: input.prompt,
+        token,
+      },
+      undefined,
+      60_000,
+    );
+    if (!res.ok || !res.appId || !res.previewUrl) return null;
+    return { appId: res.appId, previewUrl: res.previewUrl };
+  } catch {
+    return null;
+  }
 }
 
 export interface ExecuteToolOptions {
@@ -170,7 +209,7 @@ export async function executeStudioTools(calls: ToolCall[], options: ExecuteTool
     try {
       if (call.tool === 'gambar') results.push(await jalankanGambar(call, options.settings));
       else if (call.tool === 'slide') results.push(await jalankanSlide(call, options.settings));
-      else results.push(await jalankanWebsite(call));
+      else results.push(await jalankanWebsite(call, options));
     } catch (e) {
       const err = e as Error & { retryAfterMs?: number };
       if (err?.retryAfterMs) options.onQuota?.(err.retryAfterMs);

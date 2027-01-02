@@ -159,6 +159,8 @@ export interface ChatToolResult {
   slides?: { title: string; bullets: string[] }[];
   markdown?: string;
   error?: string;
+  appId?: string;
+  previewUrl?: string;
 }
 
 export interface UIMessage {

@@ -7,7 +7,6 @@ export interface AppRevision {
   note: string;
   ts: number;
 }
-
 export interface AppProject {
   id: string;
   name: string;
@@ -18,8 +17,9 @@ export interface AppProject {
   history?: AppRevision[];
   /** Situs HTTPS terakhir tempat aplikasi ini diterbitkan lewat tombol Publikasikan. */
   publish?: PublishInfo;
-  /** Kontrak aplikasi (spesifikasi + kriteria penerimaan) dari Studio Aplikasi Pro. */
-  spec?: AppSpec;
+  /** Kontrak aplikasi (spesifikasi + kriteria penerimaan) dari Studio Aplikasi Pro,
+   * atau metadata spesifik hasil chat (dapat berupa Record<string, unknown>). */
+  spec?: AppSpec | Record<string, unknown>;
 }
 
 const KEY = 'superai.apps.v1';
@@ -200,6 +200,20 @@ export function writeAppData(id: string, store: 'ls' | 'ss', key: string, value:
   all[id] = bucket;
   writeData(all);
   return bucket;
+}
+
+/**
+ * Kembalikan spec sebagai AppSpec bila tersedia, null bila berupa metadata biasa
+ * (Record<string, unknown>) atau tidak ada. Dipakai oleh panel kontrak di AppStudio.
+ */
+export function appSpecOrNull(app: AppProject | null | undefined): AppSpec | null {
+  if (!app?.spec) return null;
+  if ('title' in app.spec && 'checks' in app.spec) {
+    // Kontrak sah dari Studio Aplikasi Pro.
+    return app.spec as AppSpec;
+  }
+  // Metadata hasil chat — bukan kontrak yang bisa ditampilkan di panel.
+  return null;
 }
 
 export function clearAppData(id: string): AppSeed {
