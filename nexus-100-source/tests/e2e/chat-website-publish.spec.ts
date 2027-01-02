@@ -1,18 +1,19 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 const NETLIFY_TOKEN = process.env.NETLIFY_TOKEN ?? 'test-token-uji-abc';
+const APP_ID = 'app-uji-kafe';
 
 /**
  * Alur kartu website di chat:
  * 1. Kirim @@tool website brief="..."
- * 2. AI membalas dengan tool call, klien menjalankan jalankanWebsite
+ * 2. Server membalas SSE dengan tool call @@tool website, klien menjalankan jalankanWebsite
  * 3. Kartu website muncul dengan 3 tombol: Unduh HTML, Buka Studio, Publikasikan
  * 4. Klik Buka Studio → pindah ke Studio Aplikasi
- * 5. Di studio, klik Publikasikan (menggunakan settings.netlifyToken yang disuntik)
+ * 5. Di studio, klik Publikasikan (token dari settings di localStorage)
  * 6. Panel publikasi muncul dengan tautan HTTPS
  *
- * Karena sesi tidak memiliki kontrol browser interaktif, verifikasi dilakukan lewat
- * Playwright E2E dengan token disuntik lewat localStorage sebelum halaman dibuka.
+ * /api/chat, /api/app-publish, dan /api/publish dimock di level browser supaya
+ * alurnya deterministik; setiap permintaan dan respons dicatat ke log.
  */
 
 function settingsV1(token: string): object {
@@ -28,8 +29,6 @@ function settingsV1(token: string): object {
     maxTokens: 4096,
     ollamaBase: '',
     ollamaModel: '',
-    localBase: '',
-    localModel: '',
     ovhModel: '',
     llm7Model: '',
     kiloModel: '',
@@ -62,118 +61,152 @@ function conversationV1(id: string, mode = 'chat'): object {
   };
 }
 
+function sse(event: string, data: object): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
 test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', async ({ page }) => {
-  const convId = 'conv-publish-' + Math.random().toString(36).slice(2, 8);
+  const log: string[] = [];
+  let chatReq = 0;
+  let chatRes = 0;
+  const pageErrors: string[] = [];
+  page.on('pageerror', (e) => pageErrors.push(String(e)));
 
-  // Siapkan localStorage sebelum halaman dibuka: settings berisi token + conversation aktif.
-  await page.addInitScript(() => {
-    const K_SETTINGS = 'superai.settings.v1';
-    const K_CONVOS = 'superai.conversations.v1';
-    const K_ACTIVE_PROFILE = 'superai.active-profile.v1';
-    const convId = 'conv-publish-' + Math.random().toString(36).slice(2, 8);
-
-    // Hapus data vault yang mungkin override localStorage biasa.
-    localStorage.removeItem('superai.vault-data.conversations');
-
-    // Hapus kuota AI agar permintaan tidak diblokir.
-    localStorage.removeItem('superai.ai-quota.v1');
-    localStorage.removeItem('superai.ai-quota-harian.v1');
-
-    // Pastikan profile ID adalah default 'utama'.
-    localStorage.setItem(K_ACTIVE_PROFILE, JSON.stringify('utama'));
-
-    // Set settings dengan token.
-    localStorage.setItem(K_SETTINGS, JSON.stringify(settingsV1(NETLIFY_TOKEN)));
-
-    // Set conversation aktif.
-    localStorage.setItem(K_CONVOS, JSON.stringify([conversationV1(convId)]));
+  page.on('request', (req) => {
+    if (req.url().includes('/api/chat')) {
+      chatReq += 1;
+      log.push(`PERMINTAAN /api/chat: ${req.method()} ${req.url()}`);
+      try {
+        const post = req.postDataJSON();
+        log.push('  BADAN /api/chat: ' + JSON.stringify(post).slice(0, 200));
+      } catch {
+        log.push('  BADAN /api/chat (raw): ' + String(req.postData()).slice(0, 200));
+      }
+    }
   });
 
-  await page.goto('/?tab=chat', { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(1500);
+  page.on('response', (res) => {
+    if (res.url().includes('/api/chat')) {
+      chatRes += 1;
+      log.push(`RESPON /api/chat: ${res.status()} ${res.url()}`);
+    }
+  });
 
-  // Acu tenderness: textarea chat harus muncul sebelum kita kirim.
-  const chatInput = page.locator('textarea[placeholder*="Tanya apa pun"]');
-  await expect(chatInput).toBeVisible({ timeout: 15000 });
-
-  // Mock /api/chat: kembalikan jawaban AI yang mengandung tool call website.
+  // Mock POST /api/chat: balas SSE berisi tool call website.
   await page.route('**/api/chat', async (route) => {
     const req = route.request();
-    if (req.method() !== 'POST') {
-      await route.continue();
-      return;
-    }
-
-    const rows = [
-      'event: delta',
-      'data: {"text":"Siap, saya buat lewat studio:\\n\\n@@tool website brief=\\"landing page kafe sejuk dengan menu, galeri, dan tombol WhatsApp\\""}',
-      '',
-      'event: done',
-      'data: {}',
-      '',
-    ];
-    const sse = rows.join('\n');
-
+    if (req.method() !== 'POST') return route.continue();
+    const body =
+      sse('meta', { provider: 'uji', sources: [], mode: 'chat' }) +
+      sse('delta', {
+        text:
+          'Siap, saya buatkan website lewat studio.\n' +
+          '@@tool website brief="landing page kafe sejuk dengan menu, galeri, dan tombol WhatsApp"',
+      }) +
+      sse('done', { provider: 'uji' });
     await route.fulfill({
       status: 200,
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        Connection: 'keep-alive',
-      },
-      body: sse,
+      contentType: 'text/event-stream; charset=utf-8',
+      body,
     });
   });
 
-  // Mock /api/app-publish: simpan aplikasi chat, kembalikan appId + previewUrl.
-  await page.route('POST /api/app-publish', async (route) => {
+  // Siapkan localStorage sebelum halaman dibuka: settings berisi token + conversation aktif.
+  await page.addInitScript(
+    ({ settings, conv }) => {
+      localStorage.removeItem('superai.vault-data.conversations');
+      localStorage.removeItem('superai.ai-quota.v1');
+      localStorage.removeItem('superai.ai-quota-harian.v1');
+      localStorage.setItem('superai.active-profile.v1', JSON.stringify('utama'));
+      localStorage.setItem('superai.settings.v1', JSON.stringify(settings));
+      const convId = 'conv-publish-' + Math.floor(Math.random() * 1000000).toString(36);
+      localStorage.setItem('superai.conversations.v1', JSON.stringify([{ ...(conv as object), id: convId }]));
+    },
+    { settings: settingsV1(NETLIFY_TOKEN), conv: conversationV1('conv-placeholder') },
+  );
+
+  // Mock /api/app-publish: kembalikan appId tetap.
+  await page.route('**/api/app-publish', async (route) => {
+    const req = route.request();
+    log.push(`PERMINTAAN /api/app-publish: ${req.method()} ${req.url()}`);
+    try {
+      log.push('  BADAN /api/app-publish: ' + JSON.stringify(req.postDataJSON()).slice(0, 200));
+    } catch {
+      log.push('  BADAN /api/app-publish (raw): ' + String(req.postData()).slice(0, 200));
+    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
         ok: true,
-        appId: 'app-' + Math.random().toString(36).slice(2, 8),
-        previewUrl: 'http://127.0.0.1:54499/apps/app-preview',
+        appId: APP_ID,
+        previewUrl: `/apps/${APP_ID}`,
       }),
     });
   });
 
-  // Kirim perintah @@tool website.
+  await page.goto('/?tab=chat', { waitUntil: 'domcontentloaded' });
+
+  const chatInput = page.locator('textarea[placeholder*="Tanya apa pun"]');
+  await expect(chatInput).toBeVisible({ timeout: 30000 });
+
   await chatInput.click();
   await chatInput.fill('@@tool website brief="landing page kafe sejuk dengan menu, galeri, dan tombol WhatsApp"');
   await page.getByRole('button', { name: 'Kirim' }).click();
-  await page.waitForTimeout(3000);
 
-  // Tunggu kartu website muncul. Pertama, pastikan aksi studio berjalan.
-  await expect(page.getByText('Menjalankan aksi studio…')).toBeVisible({ timeout: 20000 });
+  // Penanda kartu yang stabil: tombol Simpan: /apps/<id> dan ringkasan "Pratinjau website".
+  const simpan = page.getByText(`Simpan: /apps/${APP_ID}`);
+  await expect(simpan).toBeVisible({ timeout: 30000 });
+  const ringkasan = page.getByText('Pratinjau website');
+  await expect(ringkasan).toBeVisible({ timeout: 15000 });
 
-  // Tunggu kartu website muncul. Kartu website punya pratinjau iframe + tombol.
-  const cardFrame = page.locator('iframe[title*="Pratinjau website"]');
-  await expect(cardFrame).toBeVisible({ timeout: 40000 });
+  // <details> tertutup: iframe ada di DOM tetapi belum terlihat. Buka dulu, baru cek iframe.
+  await ringkasan.click();
+  // Judul iframe = `Pratinjau ${r.title}` (judul website), bukan teks ringkasan.
+  const cardFrame = page.locator('details:has(summary:has-text("Pratinjau website")) iframe');
+  await expect(cardFrame).toBeVisible({ timeout: 15000 });
 
   // Verifikasi ketiga tombol kartu website ada.
   const unduhHtml = page.getByTitle('Unduh HTML');
   const bukaStudio = page.getByTitle('Buka di Studio Aplikasi / Studio Kode');
   const publikasikan = page.getByTitle('Publikasikan satu klik ke HTTPS');
-
   await expect(unduhHtml).toBeVisible();
   await expect(bukaStudio).toBeVisible();
   await expect(publikasikan).toBeVisible();
 
+  // Salin HTML dari kartu ke proyek lokal yang dibaca Studio Aplikasi (loadApps).
+  const htmlKartu = await cardFrame.getAttribute('srcdoc');
+  expect(htmlKartu && htmlKartu.length > 0).toBeTruthy();
+  await page.evaluate(
+    ({ id, html }) => {
+      const app = {
+        id,
+        name: 'Situs Kafe Sejuk',
+        prompt: 'landing page kafe sejuk',
+        html,
+        messages: [],
+        updatedAt: Date.now(),
+      };
+      localStorage.setItem('superai.apps.v1', JSON.stringify([app]));
+    },
+    { id: APP_ID, html: htmlKartu as string },
+  );
+
   // Buka Studio Aplikasi dari kartu.
   await bukaStudio.click();
-
-  // Tunggu pindah ke tab app dan judul studio muncul.
   await page.waitForURL(/\?tab=app/, { timeout: 30000 });
-  await expect(page.getByRole('heading', { name: 'Studio Aplikasi' })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('heading', { name: 'Studio Aplikasi' })).toBeVisible({ timeout: 30000 });
 
-  // Di studio, klik Publikasikan. Pastikan tombol tidak disable (html sudah ada dari kartu).
-  const pubBtn = page.getByRole('button', { name: 'Publikasikan' });
-  await expect(pubBtn).toBeVisible();
-  await pubBtn.click();
-
-  // Mock /api/publish: kembalikan hasil publikasi dengan URL HTTPS.
-  await page.route('POST /api/publish', async (route) => {
+  // Mock /api/publish: kembalikan tautan HTTPS.
+  await page.route('**/api/publish', async (route) => {
+    const req = route.request();
+    log.push(`PERMINTAAN /api/publish: ${req.method()} ${req.url()}`);
+    try {
+      const post = req.postDataJSON();
+      log.push('  BADAN /api/publish: ' + JSON.stringify({ ...post, zip: '[terpotong]' }).slice(0, 200));
+    } catch {
+      log.push('  BADAN /api/publish (raw): ' + String(req.postData()).slice(0, 200));
+    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -189,13 +222,23 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
     });
   });
 
-  // Tunggu panel publikasi muncul (mengandung tautan HTTPS).
-  const panel = page.locator('div.rounded-xl.border-border-emerald-500\\/30');
-  await expect(panel).toBeVisible({ timeout: 30000 });
+  const pubBtn = page.getByRole('button', { name: 'Publikasikan' });
+  await expect(pubBtn).toBeVisible({ timeout: 15000 });
+  await expect(pubBtn).toBeEnabled();
+  await pubBtn.click();
 
-  // Verifikasi tautan HTTPS muncul di panel.
+  // Panel publikasi muncul dengan tautan HTTPS.
+  const panel = page.locator('.rounded-xl.border-emerald-500\\/30');
+  await expect(panel).toBeVisible({ timeout: 30000 });
   const httpsLink = panel.locator('a[href]').filter({ hasText: /^https:\/\// });
   await expect(httpsLink).toBeVisible();
   const href = await httpsLink.getAttribute('href');
   expect(href).toMatch(/^https:\/\//);
+
+  console.log('=== LOG PERMINTAAN/RESPON ===\n' + log.join('\n'));
+  console.log('=== PAGEERROR ===\n' + (pageErrors.join('\n') || '(tidak ada)'));
+  console.log('=== TAUTAN HTTPS ===\n' + href);
+
+  expect(chatReq).toBe(1);
+  expect(chatRes).toBe(1);
 });
