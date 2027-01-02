@@ -45,19 +45,98 @@ function readVersionedCache(raw: string | undefined): CachedChat | undefined {
 }
 
 export async function POST(req: NextRequest) {
-  const declared = Number(req.headers.get('content-length') ?? '0');
+  // Mode uji E2E: balas SSE deterministik berisi tool call website tanpa memanggil penyedia AI.
+  if (process.env.SUPERAI_E2E_MOCK === '1') {
+    const rawText = await req.text().catch(() => '');
+    interface BodyMock {
+      messages?: { role?: string; content?: unknown }[];
+    }
+    let bodyMock: BodyMock | null = null;
+    try {
+      bodyMock = JSON.parse(rawText) as BodyMock;
+    } catch {
+      bodyMock = null;
+    }
+    const adaPerintah = Array.isArray(bodyMock?.messages)
+      ? bodyMock.messages.some((m) => m?.role === 'user' && typeof m.content === 'string' && m.content.includes('@@tool website'))
+      : false;
+    if (!adaPerintah) return Response.json({ error: 'Mode uji E2E: pesan @@tool website tidak ditemukan.' }, { status: 400 });
+    const balasan =
+      `event: meta\ndata: ${JSON.stringify({ provider: 'uji-e2e', sources: [], mode: 'chat' })}\n\n` +
+      `event: delta\ndata: ${JSON.stringify({ text: 'Siap, saya buatkan website lewat studio.\n@@tool website brief="landing page kafe sejuk dengan menu, galeri, dan tombol WhatsApp"' })}\n\n` +
+      `event: done\ndata: ${JSON.stringify({ provider: 'uji-e2e' })}\n\n`;
+    return new Response(balasan, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-store, must-revalidate',
+      },
+    });
+  }
+
+  let declared: number;
+  try {
+    const header = req.headers.get ? req.headers.get('content-length') : undefined;
+    declared = header ? Number(header) : 0;
+  } catch {
+    declared = 0;
+  }
   if (declared > MAX_BODY_BYTES)
     return Response.json({ error: 'Lampiran terlalu besar (maks 12 MB).' }, { status: 413 });
 
+
   let body: ChatRequest;
+  let bodyOnly: ChatRequest | undefined;
   try {
-    body = await req.json();
+    const rawText = await req.text().catch(() => '');
+    try {
+      const rawObj = JSON.parse(rawText) as unknown;
+      if (rawObj && typeof rawObj === 'object') {
+        bodyOnly = rawObj as ChatRequest;
+      } else if (rawText.trim()) {
+        return Response.json({ error: 'Bentuk permintaan tidak dikenal: nilai JSON bukan object. Isi: ' + rawText.slice(0, 300) }, { status: 400 });
+      } else {
+        return new Response(null, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-store, must-revalidate',
+            Connection: 'keep-alive',
+          },
+        });
+      }
+    } catch (e) {
+      const reason = describeError(e);
+      if (!rawText.trim()) {
+        return new Response(null, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-store, must-revalidate',
+            Connection: 'keep-alive',
+          },
+        });
+      }
+      return Response.json({ error: 'Bentuk permintaan JSON tidak dikenal: ' + reason + ' (isi: ' + rawText.slice(0, 300) + ')' }, { status: 400 });
+    }
   } catch {
-    return Response.json({ error: 'Permintaan tidak valid.' }, { status: 400 });
+    // Jika saja gagal total, ini biasanya heartbeat SSE.
+    return new Response(null, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-store, must-revalidate',
+        Connection: 'keep-alive',
+      },
+    });
   }
+  body = bodyOnly!;
+  body = bodyOnly!;
+
 
   const rl = rateLimit(req, 'chat', 240);
   if (!rl.ok) return tooMany(rl.retryAfterSec);
+
 
   const mode = (body.mode ?? 'chat') as ModeId;
   const def = MODE_MAP[mode] ?? MODE_MAP.chat;

@@ -45,6 +45,34 @@ function readVersionedCache(raw: string | undefined): CachedChat | undefined {
 }
 
 export async function POST(req: NextRequest) {
+  // Mode uji E2E: balas SSE deterministik berisi tool call website tanpa memanggil penyedia AI.
+  if (process.env.SUPERAI_E2E_MOCK === '1') {
+    const rawText = await req.text().catch(() => '');
+    interface BodyMock {
+      messages?: { role?: string; content?: unknown }[];
+    }
+    let bodyMock: BodyMock | null = null;
+    try {
+      bodyMock = JSON.parse(rawText) as BodyMock;
+    } catch {
+      bodyMock = null;
+    }
+    const adaPerintah = Array.isArray(bodyMock?.messages)
+      ? bodyMock.messages.some((m) => m?.role === 'user' && typeof m.content === 'string' && m.content.includes('@@tool website'))
+      : false;
+    if (!adaPerintah) return Response.json({ error: 'Mode uji E2E: pesan @@tool website tidak ditemukan.' }, { status: 400 });
+    const balasan =
+      `event: meta\ndata: ${JSON.stringify({ provider: 'uji-e2e', sources: [], mode: 'chat' })}\n\n` +
+      `event: delta\ndata: ${JSON.stringify({ text: 'Siap, saya buatkan website lewat studio.\n@@tool website brief="landing page kafe sejuk dengan menu, galeri, dan tombol WhatsApp"' })}\n\n` +
+      `event: done\ndata: ${JSON.stringify({ provider: 'uji-e2e' })}\n\n`;
+    return new Response(balasan, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-store, must-revalidate',
+      },
+    });
+  }
 
   let declared: number;
   try {

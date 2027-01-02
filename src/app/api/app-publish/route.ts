@@ -54,6 +54,15 @@ function clampSpec(raw: unknown): Record<string, unknown> | undefined {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+    // Mode uji E2E: kembalikan appId tetap tanpa menulis ke penyimpanan server.
+    if (process.env.SUPERAI_E2E_MOCK === '1') {
+      const htmlMock = sanitizeAsciiText(body.html);
+      if (!htmlMock) return NextResponse.json({ ok: false, error: 'html kosong.' }, { status: 400 });
+      if (!body.name || typeof body.name !== 'string' || !body.name.trim()) {
+        return NextResponse.json({ ok: false, error: 'name wajib diisi.' }, { status: 400 });
+      }
+      return NextResponse.json({ ok: true, appId: 'app-uji-kafe', previewUrl: '/apps/app-uji-kafe' });
+    }
     const html = sanitizeAsciiText(body.html);
     if (!html) return NextResponse.json({ ok: false, error: 'html kosong.' }, { status: 400 });
     if (!body.name || typeof body.name !== 'string' || !body.name.trim()) {

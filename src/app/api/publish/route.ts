@@ -18,6 +18,25 @@ export async function POST(req: NextRequest) {
   if (!parsed.ok) return Response.json({ error: parsed.message }, { status: parsed.status ?? 400 });
   const raw = parsed.data ?? {};
 
+  // Mode uji E2E: kembalikan tautan HTTPS tetap; token dan paket ZIP tetap divalidasi.
+  if (process.env.SUPERAI_E2E_MOCK === '1') {
+    const tokenUji = (typeof raw.token === 'string' ? raw.token.trim() : '') || (process.env.NETLIFY_TOKEN || '').trim();
+    if (!tokenUji) return Response.json({ error: 'Netlify personal access token belum diisi.' }, { status: 400 });
+    const namaUji = typeof raw.name === 'string' ? raw.name.trim() : '';
+    if (!namaUji) return Response.json({ error: 'Nama aplikasi wajib diisi.' }, { status: 400 });
+    const zipUji = typeof raw.zip === 'string' ? raw.zip.replace(/^data:[^,]+,/, '').replace(/\s+/g, '') : '';
+    if (!zipUji) return Response.json({ error: 'Paket ZIP PWA belum dikirim.' }, { status: 400 });
+    return Response.json({
+      url: 'https://contoh-situs-kafe.netlify.app',
+      siteId: 'contoh-situs-kafe',
+      siteName: 'Contoh Situs Kafe',
+      adminUrl: 'https://app.netlify.com/sites/contoh-situs-kafe/deploys',
+      deployId: 'deploy-uji',
+      state: 'published',
+      warnings: [],
+    });
+  }
+
   const tokenFromBody = typeof raw.token === 'string' ? raw.token.trim() : '';
   const token = tokenFromBody || (process.env.NETLIFY_TOKEN || '').trim();
   if (!token) {

@@ -12,8 +12,9 @@ const APP_ID = 'app-uji-kafe';
  * 5. Di studio, klik Publikasikan (token dari settings di localStorage)
  * 6. Panel publikasi muncul dengan tautan HTTPS
  *
- * /api/chat, /api/app-publish, dan /api/publish dimock di level browser supaya
- * alurnya deterministik; setiap permintaan dan respons dicatat ke log.
+ * /api/chat, /api/app-publish, dan /api/publish dimock di level route handler Next.js
+ * (aktif bila server berjalan dengan SUPERAI_E2E_MOCK=1), bukan lewat page.route.
+ * Setiap permintaan dan respons browser dicatat ke log.
  */
 
 function settingsV1(token: string): object {
@@ -61,10 +62,6 @@ function conversationV1(id: string, mode = 'chat'): object {
   };
 }
 
-function sse(event: string, data: object): string {
-  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-}
-
 test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', async ({ page }) => {
   const log: string[] = [];
   let chatReq = 0;
@@ -72,43 +69,27 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(String(e)));
 
+  const JALUR = ['/api/chat', '/api/app-publish', '/api/publish'];
+  const jalurDari = (url: string) => JALUR.find((j) => url.includes(j));
+
   page.on('request', (req) => {
-    if (req.url().includes('/api/chat')) {
-      chatReq += 1;
-      log.push(`PERMINTAAN /api/chat: ${req.method()} ${req.url()}`);
-      try {
-        const post = req.postDataJSON();
-        log.push('  BADAN /api/chat: ' + JSON.stringify(post).slice(0, 200));
-      } catch {
-        log.push('  BADAN /api/chat (raw): ' + String(req.postData()).slice(0, 200));
-      }
+    const jalur = jalurDari(req.url());
+    if (!jalur) return;
+    if (jalur === '/api/chat') chatReq += 1;
+    log.push(`PERMINTAAN ${jalur}: ${req.method()} ${req.url()}`);
+    try {
+      const post = req.postDataJSON() as Record<string, unknown>;
+      log.push(`  BADAN ${jalur}: ` + JSON.stringify({ ...post, html: post.html ? '[terpotong]' : post.html, zip: post.zip ? '[terpotong]' : post.zip }).slice(0, 200));
+    } catch {
+      log.push(`  BADAN ${jalur} (raw): ` + String(req.postData()).slice(0, 200));
     }
   });
 
   page.on('response', (res) => {
-    if (res.url().includes('/api/chat')) {
-      chatRes += 1;
-      log.push(`RESPON /api/chat: ${res.status()} ${res.url()}`);
-    }
-  });
-
-  // Mock POST /api/chat: balas SSE berisi tool call website.
-  await page.route('**/api/chat', async (route) => {
-    const req = route.request();
-    if (req.method() !== 'POST') return route.continue();
-    const body =
-      sse('meta', { provider: 'uji', sources: [], mode: 'chat' }) +
-      sse('delta', {
-        text:
-          'Siap, saya buatkan website lewat studio.\n' +
-          '@@tool website brief="landing page kafe sejuk dengan menu, galeri, dan tombol WhatsApp"',
-      }) +
-      sse('done', { provider: 'uji' });
-    await route.fulfill({
-      status: 200,
-      contentType: 'text/event-stream; charset=utf-8',
-      body,
-    });
+    const jalur = jalurDari(res.url());
+    if (!jalur) return;
+    if (jalur === '/api/chat') chatRes += 1;
+    log.push(`RESPON ${jalur}: ${res.status()} ${res.url()}`);
   });
 
   // Siapkan localStorage sebelum halaman dibuka: settings berisi token + conversation aktif.
@@ -126,26 +107,6 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
     },
     { settings: settingsV1(NETLIFY_TOKEN), conv: conversationV1('conv-placeholder') },
   );
-
-  // Mock /api/app-publish: kembalikan appId tetap.
-  await page.route('**/api/app-publish', async (route) => {
-    const req = route.request();
-    log.push(`PERMINTAAN /api/app-publish: ${req.method()} ${req.url()}`);
-    try {
-      log.push('  BADAN /api/app-publish: ' + JSON.stringify(req.postDataJSON()).slice(0, 200));
-    } catch {
-      log.push('  BADAN /api/app-publish (raw): ' + String(req.postData()).slice(0, 200));
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        ok: true,
-        appId: APP_ID,
-        previewUrl: `/apps/${APP_ID}`,
-      }),
-    });
-  });
 
   await page.goto('/?tab=chat', { waitUntil: 'domcontentloaded' });
 
@@ -203,31 +164,6 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
   await page.waitForURL(/\?tab=app/, { timeout: 60000 });
   await expect(page.getByRole('heading', { name: 'Studio Aplikasi' })).toBeVisible({ timeout: 60000 });
   await page.waitForTimeout(1000);
-
-  // Mock /api/publish: kembalikan tautan HTTPS.
-  await page.route('**/api/publish', async (route) => {
-    const req = route.request();
-    log.push(`PERMINTAAN /api/publish: ${req.method()} ${req.url()}`);
-    try {
-      const post = req.postDataJSON();
-      log.push('  BADAN /api/publish: ' + JSON.stringify({ ...post, zip: '[terpotong]' }).slice(0, 200));
-    } catch {
-      log.push('  BADAN /api/publish (raw): ' + String(req.postData()).slice(0, 200));
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        url: 'https://contoh-situs-kafe.netlify.app',
-        siteId: 'contoh-situs-kafe',
-        siteName: 'Contoh Situs Kafe',
-        adminUrl: 'https://app.netlify.com/sites/contoh-situs-kafe/deploys',
-        deployId: 'deploy-uji',
-        state: 'published',
-        warnings: [],
-      }),
-    });
-  });
 
   const pubBtn = page.getByRole('button', { name: 'Publikasikan' });
   await expect(pubBtn).toBeVisible({ timeout: 30000 });
