@@ -17,7 +17,7 @@ interface ChatToolCardsProps {
   /** Bila ada, tombol studio membuka aplikasi lewat appId, atau pratinjau lewat previewUrl. */
   onOpenAppStudio?: (appId: string, editUrl?: string) => void;
   /** Bila ada, tombol "Publikasikan" akan memanggil publishPwa dengan pengaturan ini. */
-  publishSettings?: { netlifyToken: string; onQuota: (ms: number) => void } | null;
+  publishSettings?: { netlifyToken: string; onQuota?: (ms: number) => void } | null;
 }
 
 /** Kartu hasil aksi studio yang dipanggil dari chat (gambar, slide, website). */

@@ -7,6 +7,7 @@ import type { ChatToolResult, Settings } from './types';
 import { genImageOne, postJson } from './client';
 import { buatAplikasi, JENIS_APLIKASI, type JenisAplikasi } from './bangun-aplikasi';
 import { saveSlides, type SlideProject } from './slide-studio';
+import { saveApp } from './apps';
 import { IMAGE_STYLES, RATIOS } from './media';
 import { publishArtifact } from './shared-bus';
 import {
@@ -163,6 +164,21 @@ async function jalankanWebsite(call: ToolCall, options: ExecuteToolOptions): Pro
   });
   result.appId = savedApp?.appId;
   result.previewUrl = savedApp?.previewUrl;
+  if (savedApp) {
+    // Simpan proyek di peramban agar tombol "Buka Studio" menemukan appId ini di Studio Aplikasi.
+    try {
+      saveApp({
+        id: savedApp.appId,
+        name: hasil.judul,
+        prompt: brief,
+        html: hasil.html,
+        messages: [],
+        updatedAt: Date.now(),
+      });
+    } catch {
+      /* penyimpanan peramban tidak tersedia — hasil tetap tampil di chat */
+    }
+  }
   result.artifactId = await publishToolArtifact(result, hasil.html, 'text/html');
   return result;
 }

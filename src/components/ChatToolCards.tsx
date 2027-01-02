@@ -1,6 +1,6 @@
 'use client';
 
-import { Download, Globe, Image as ImageIcon, Presentation, Rocket, ExternalLink } from 'lucide-react';
+import { Download, Globe, Image as ImageIcon, Presentation, Rocket, ExternalLink, Link2 } from 'lucide-react';
 import type { ChatToolResult } from '@/lib/types';
 import { downloadFile } from '@/lib/file-io';
 import { downloadImageUrl } from '@/lib/media';
@@ -14,10 +14,10 @@ const ICONS: Record<string, typeof ImageIcon> = {
 
 interface ChatToolCardsProps {
   results?: ChatToolResult[];
-  /** Bila ada, tombol "Buka Studio Aplikasi" akan memanggil callback ini dengan appId. */
-  onOpenAppStudio?: (appId: string) => void;
+  /** Bila ada, tombol studio membuka aplikasi lewat appId, atau pratinjau lewat previewUrl. */
+  onOpenAppStudio?: (appId: string, editUrl?: string) => void;
   /** Bila ada, tombol "Publikasikan" akan memanggil publishPwa dengan pengaturan ini. */
-  publishSettings?: { netlifyToken: string; onQuota: (ms: number) => void } | null;
+  publishSettings?: { netlifyToken: string; onQuota?: (ms: number) => void } | null;
 }
 
 /** Kartu hasil aksi studio yang dipanggil dari chat (gambar, slide, website). */
@@ -30,12 +30,33 @@ export default function ChatToolCards({ results, onOpenAppStudio, publishSetting
         const gagal = Boolean(r.error);
         const website = r.tool === 'website' && r.html;
         const adaAppId = typeof r.appId === 'string' && r.appId.length > 0;
+        const adaSiteId = typeof r.siteId === 'string' && r.siteId.length > 0;
+        const publishUrl = typeof r.publishUrl === 'string' && r.publishUrl.length > 0 ? r.publishUrl : null;
+        const statusLabel = (() => {
+          if (r.error) return null;
+          if (publishUrl) return 'Terbit';
+          if (adaAppId) return 'Simpan';
+          return 'Belum diterbitkan';
+        })();
+        const statusUrl = (() => {
+          if (r.error) return null;
+          if (publishUrl) return publishUrl;
+          if (adaAppId) return '/apps/' + r.appId;
+          return null;
+        })();
+        const statusWarna = (() => {
+          if (r.error) return 'text-amber-300';
+          if (publishUrl) return 'text-emerald-300';
+          if (adaAppId) return 'text-zinc-400';
+          return 'text-amber-300';
+        })();
+
         return (
           <div
-            key={`${r.tool}-${i}`}
-            className={`rounded-xl border p-3 text-xs ${
-              gagal ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-indigo-400/25 bg-indigo-500/[0.08] text-zinc-200'
-            }`}
+            key={r.tool + '-' + i}
+            className={gagal
+              ? 'rounded-xl border p-3 text-xs border-amber-500/30 bg-amber-500/10 text-amber-200'
+              : 'rounded-xl border p-3 text-xs border-indigo-400/25 bg-indigo-500/[0.08] text-zinc-200'}
           >
             <div className="flex items-start gap-2">
               <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-500/20 text-indigo-200">
@@ -44,6 +65,25 @@ export default function ChatToolCards({ results, onOpenAppStudio, publishSetting
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-zinc-100">{r.title}</p>
                 <p className="mt-0.5 text-[11px] text-zinc-400">{r.summary}</p>
+                {statusLabel && (
+                  <div className="mt-1 flex items-center gap-1">
+                    {statusUrl ? (
+                      <a
+                        href={statusUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={"chip !text-[10px] " + statusWarna}
+                      >
+                        <Link2 className="inline h-3 w-3" />
+                        {statusLabel}: {statusUrl}
+                      </a>
+                    ) : (
+                      <span className={"chip !text-[10px] " + statusWarna}>
+                        <Rocket className="inline h-3 w-3" /> {statusLabel}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
               {r.tool === 'gambar' && r.imageUrl ? (
                 <button
@@ -55,46 +95,75 @@ export default function ChatToolCards({ results, onOpenAppStudio, publishSetting
                   <Download className="h-3 w-3" />
                 </button>
               ) : null}
-              {website && (
+              {website && typeof r.html === 'string' && r.html.length > 0 ? (
                 <button
                   type="button"
-                  onClick={() => downloadFile(r.fileName || 'website.html', r.html!, 'text/html')}
+                  onClick={() => {
+                    const name = typeof r.fileName === 'string' && r.fileName.length > 0 ? r.fileName : 'website.html';
+                    downloadFile(name, r.html as string, 'text/html');
+                  }}
                   className="rounded-lg border border-white/10 px-2 py-1 text-[10px] text-zinc-300 hover:bg-white/10"
                   title="Unduh HTML"
                 >
                   <Download className="h-3 w-3" />
                 </button>
-              )}
-              {r.tool === 'slide' && r.markdown ? (
+              ) : null}
+              {r.tool === 'slide' && typeof r.markdown === 'string' ? (
                 <button
                   type="button"
-                  onClick={() => downloadFile((r.fileName || 'slide').replace(/\.json$/, '.md'), r.markdown!, 'text/markdown')}
+                  onClick={() => {
+                    const base = typeof r.fileName === 'string' && r.fileName.length > 0 ? r.fileName : 'slide';
+                    const name = base.replace(/\.json$/, '.md');
+                    downloadFile(name, r.markdown as string, 'text/markdown');
+                  }}
                   className="rounded-lg border border-white/10 px-2 py-1 text-[10px] text-zinc-300 hover:bg-white/10"
                   title="Unduh teks slide"
                 >
                   <Download className="h-3 w-3" />
                 </button>
               ) : null}
-              {website && adaAppId && onOpenAppStudio ? (
+              {website && onOpenAppStudio ? (
                 <button
                   type="button"
-                  onClick={() => { const id = r.appId; if (id) onOpenAppStudio(id); }}
+                  onClick={() => {
+                    const id =
+                      typeof r.appId === 'string' && r.appId.length > 0
+                        ? r.appId
+                        : typeof r.siteId === 'string' && r.siteId.length > 0
+                          ? r.siteId
+                          : typeof r.previewUrl === 'string' && r.previewUrl.length > 0
+                            ? r.previewUrl
+                            : undefined;
+                    if (!id) return;
+
+                    if (typeof r.appId === 'string' && r.appId.length > 0) {
+                      const editUrl = typeof r.editUrl === 'string' && r.editUrl.length > 0 ? r.editUrl : undefined;
+                      onOpenAppStudio(id, editUrl);
+                    } else if (typeof r.siteId === 'string' && r.siteId.length > 0) {
+                      onOpenAppStudio(r.siteId, undefined);
+                    } else {
+                      // Jalankan alur studio pakai appId hasil chat, bukan hanya pratinjau.
+                      const appId = typeof r.previewUrl === 'string' && r.previewUrl.length > 0 ? r.previewUrl : undefined;
+                      if (appId) onOpenAppStudio(appId, undefined);
+                      else window.open(r.previewUrl || '', '_blank', 'noopener');
+                    }
+                  }}
                   className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[10px] text-emerald-200 hover:bg-emerald-500/20"
-                  title="Buka di Studio Aplikasi"
+                  title="Buka di Studio Aplikasi / Studio Kode"
                 >
                   <ExternalLink className="h-3 w-3" />
                 </button>
               ) : null}
-              {website && adaAppId && publishSettings?.netlifyToken ? (
+              {website && publishSettings?.netlifyToken && typeof r.html === 'string' && r.html.length > 0 ? (
                 <button
                   type="button"
                   onClick={() => {
-                    const html = r.html;
-                    if (!html) return;
+                    const html = r.html as string;
                     void publishPwa({
                       name: r.title,
                       html,
                       token: publishSettings.netlifyToken,
+                      siteId: typeof r.siteId === 'string' && r.siteId.length > 0 ? r.siteId : undefined,
                     }).then((res) => {
                       if (res.url) {
                         window.open(res.url, '_blank', 'noopener');
@@ -124,7 +193,7 @@ export default function ChatToolCards({ results, onOpenAppStudio, publishSetting
               </ol>
             ) : null}
 
-            {website ? (
+            {website && typeof r.html === 'string' ? (
               <details className="mt-2">
                 <summary className="cursor-pointer text-[11px] text-indigo-200">Pratinjau website</summary>
                 <iframe

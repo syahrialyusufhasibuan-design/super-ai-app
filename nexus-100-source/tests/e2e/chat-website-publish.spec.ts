@@ -181,23 +181,14 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
   await expect(bukaStudio).toBeVisible({ timeout: 15000 });
   await expect(publikasikan).toBeVisible({ timeout: 15000 });
 
-  // Salin HTML dari kartu ke proyek lokal yang dibaca Studio Aplikasi (loadApps).
-  const htmlKartu = await cardFrame.getAttribute('srcdoc');
-  expect(htmlKartu && htmlKartu.length > 0).toBeTruthy();
-  await page.evaluate(
-    ({ id, html }) => {
-      const app = {
-        id,
-        name: 'Situs Kafe Sejuk',
-        prompt: 'landing page kafe sejuk',
-        html,
-        messages: [],
-        updatedAt: Date.now(),
-      };
-      localStorage.setItem('superai.apps.v1', JSON.stringify([app]));
-    },
-    { id: APP_ID, html: htmlKartu as string },
-  );
+  // Proyek harus sudah tersimpan di peramban oleh jalankanWebsite, tanpa penyemaian manual.
+  const proyekLokal = await page.evaluate(() => {
+    const raw = localStorage.getItem('superai.apps.v1');
+    const list = raw ? (JSON.parse(raw) as { id: string; html: string }[]) : [];
+    return list.map((a) => ({ id: a.id, htmlAda: typeof a.html === 'string' && a.html.length > 0 }));
+  });
+  log.push('PROYEK LOKAL: ' + JSON.stringify(proyekLokal));
+  expect(proyekLokal.some((a) => a.id === APP_ID && a.htmlAda)).toBeTruthy();
 
   // Buka Studio Aplikasi dari kartu.
   await bukaStudio.click();
