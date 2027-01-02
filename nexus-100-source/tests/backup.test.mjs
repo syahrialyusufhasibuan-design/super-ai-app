@@ -83,17 +83,21 @@ function pasangLingkungan() {
   return ls;
 }
 
-test('Cadangan lengkap: default menyertakan semua data seperti sebelumnya', async () => {
+test('Cadangan lengkap: default membawa data non-rahasia dan membuang kunci', async () => {
   pasangLingkungan();
   const data = await backup.exportFullBackup();
   assert.equal(data.kind, 'full-backup');
   assert.equal(data.profiles.length, 1);
   assert.ok(data.keys['superai.settings.v1']);
-  assert.ok(data.keys['superai.vault.v1']);
+  assert.equal(data.keys['superai.vault.v1'], undefined, 'brankas tidak ikut tanpa frasa sandi');
   assert.ok(data.keys['superai.conversations.v1']);
   assert.ok(data.keys['superai.agent.memory.v1']);
   const raw = JSON.stringify(data);
-  assert.ok(raw.includes(SECRET), 'default masih membawa kunci rahasia');
+  assert.equal(raw.includes(SECRET), false, 'kunci rahasia tidak boleh ikut tanpa frasa sandi');
+  assert.equal(raw.includes(GEMINI), false);
+  const settings = JSON.parse(data.keys['superai.settings.v1']);
+  assert.equal(settings.openrouterKey, '');
+  assert.equal(settings.provider, 'openrouter');
   assert.ok(raw.includes('Isi percakapan rahasia'));
 });
 
@@ -114,12 +118,13 @@ test('Cadangan lengkap: opsi tanpa kunci membuang brankas dan mengosongkan kunci
 
 test('Cadangan lengkap: opsi tanpa riwayat membuang percakapan tanpa membuang kunci', async () => {
   pasangLingkungan();
-  const data = await backup.exportFullBackup({ includeHistory: false });
+  const data = await backup.exportFullBackup({ includeHistory: false, passphrase: PASS });
   assert.equal(data.keys['superai.conversations.v1'], undefined, 'riwayat percakapan tidak boleh ikut');
   assert.equal(data.keys['superai.conversations.deleted.v1'], undefined);
   assert.deepEqual(data.workspaces, {}, 'workspace berkas tidak ikut tanpa riwayat');
   assert.ok(data.keys['superai.vault.v1'], 'kunci tetap ikut bila tidak dimatikan');
   assert.ok(data.keys['superai.settings.v1']);
+  assert.equal(JSON.parse(data.keys['superai.settings.v1']).openrouterKey, SECRET, 'kunci ikut bila ada frasa sandi');
   assert.equal(JSON.stringify(data).includes('Isi percakapan rahasia'), false);
   assert.equal(data.source.keys, Object.keys(data.keys).length);
 });

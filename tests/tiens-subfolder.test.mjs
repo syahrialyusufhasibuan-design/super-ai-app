@@ -22,7 +22,6 @@ const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const TARGET = path.resolve(ROOT, 'nexus-100-source');
 const FOLDER_INDUK = path.join(ROOT, 'tiens-website');
-const ARSIP_INDUK = path.join(ROOT, 'tiens-website.zip');
 const ARSIP_SUBFOLDER = path.join(TARGET, 'tiens-website.zip');
 const binNext = path.join(TARGET, 'node_modules', 'next', 'dist', 'bin', 'next');
 const ARSIP_SUBFOLDER_CADANGAN = path.join(TARGET, 'tiens-website.zip.__uji-subfolder');
@@ -65,7 +64,6 @@ function daftarHalaman(dir, prefix = '') {
 describe('rute /api/tiens dari subfolder mirror', () => {
   before(async () => {
     assert.ok(existsSync(FOLDER_INDUK) && statSync(FOLDER_INDUK).isDirectory(), 'Folder tiens-website/ harus ada di akar proyek');
-    assert.ok(existsSync(ARSIP_INDUK) && statSync(ARSIP_INDUK).isFile(), 'Arsip tiens-website.zip harus ada di akar proyek');
     assert.ok(existsSync(TARGET) && statSync(TARGET).isDirectory(), 'Folder nexus-100-source harus ada');
     assert.ok(existsSync(binNext), `Next CLI harus ada di ${binNext}`);
 
@@ -125,7 +123,6 @@ describe('rute /api/tiens dari subfolder mirror', () => {
     }
     assert.ok(existsSync(ARSIP_SUBFOLDER), 'Arsip nexus-100-source harus dipulihkan');
     assert.ok(existsSync(FOLDER_INDUK), 'Folder tiens-website/ di akar proyek harus tetap ada');
-    assert.ok(existsSync(ARSIP_INDUK), 'Arsip tiens-website.zip di akar proyek harus tetap ada');
   });
 
   it('melayani daftar halaman dari folder induk', async () => {

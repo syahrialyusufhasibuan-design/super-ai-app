@@ -192,9 +192,10 @@ function settingsWithoutSecrets(raw: string): string | null {
 export async function exportFullBackup(options: FullBackupOptions = {}): Promise<FullBackup> {
   if (typeof window === 'undefined') throw new Error('Ekspor hanya bisa dijalankan di browser.');
   const includeHistory = options.includeHistory !== false;
-  // Jika tidak ada frasa sandi, kunci rahasia tidak boleh disimpan plaintext di berkas cadangan.
-  const needPassphrase = options.passphrase && options.passphrase.length >= BACKUP_MIN_PASSPHRASE;
-  const includeKeys = needPassphrase || options.includeKeys !== false;
+  // Kunci rahasia hanya ikut bila ada frasa sandi valid dan tidak dimatikan lewat opsi.
+  // Tanpa frasa sandi, kunci tidak boleh disimpan plaintext di berkas cadangan.
+  const passphraseValid = typeof options.passphrase === 'string' && options.passphrase.length >= BACKUP_MIN_PASSPHRASE;
+  const includeKeys = passphraseValid && options.includeKeys !== false;
   const profiles = loadProfiles();
   const activeRaw = localStorage.getItem(ACTIVE_KEY) || profiles[0]?.id || 'utama';
   const activeProfileId = profiles.some((p) => p.id === activeRaw) ? activeRaw : profiles[0]?.id || 'utama';
@@ -203,12 +204,11 @@ export async function exportFullBackup(options: FullBackupOptions = {}): Promise
   for (const key of allBackupStorageKeys()) {
     const base = baseStorageKey(key);
     if (!includeHistory && base.startsWith(CONVERSATIONS_PREFIX)) continue;
-    // Jika tidak ada frasa sandi, brankas diabaikan (tidak disimpan plaintext).
-    if (!needPassphrase && base === VAULT_KEY) continue;
+    // Tanpa kunci yang diizinkan, brankas diabaikan (tidak disimpan plaintext).
     if (!includeKeys && base === VAULT_KEY) continue;
     const value = localStorage.getItem(key);
     if (value == null) continue;
-    if (!needPassphrase && base === SETTINGS_KEY) {
+    if (!includeKeys && base === SETTINGS_KEY) {
       const clean = settingsWithoutSecrets(value);
       if (clean != null) keys[key] = clean;
       continue;
@@ -340,7 +340,11 @@ export async function parseFullBackupFile(text: string, passphrase = ''): Promis
 
 /** Siapkan berkas cadangan siap unduh: opsional dienkripsi dan/atau tanpa riwayat/kunci. */
 export async function buildFullBackupFile(options: FullBackupOptions = {}): Promise<FullBackupFile> {
-  const backup = await exportFullBackup({ includeHistory: options.includeHistory, includeKeys: options.includeKeys });
+  const backup = await exportFullBackup({
+    passphrase: options.passphrase,
+    includeHistory: options.includeHistory,
+    includeKeys: options.includeKeys,
+  });
   const encrypted = typeof options.passphrase === 'string' && options.passphrase.length > 0;
   const payload = encrypted ? await encryptFullBackup(backup, options.passphrase as string) : backup;
   return {
