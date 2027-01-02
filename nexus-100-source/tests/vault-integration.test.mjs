@@ -114,23 +114,23 @@ test('Vault integration: simpan data terenkripsi saat vault terbuka', withBrowse
   assert.ok(raw.includes(':'), 'harus memiliki format terenkripsi');
 }));
 
-test('Vault integration: pengaturan disimpan terenkripsi dan bisa dibaca kembali', withBrowser(async (ls) => {
+test('Vault integration: pengaturan memakai satu sumber dan salinan vault lama diabaikan', withBrowser(async (ls) => {
   await vault.createVault(PASS, { openrouterKey: 'sk-test' });
   const before = store.loadSettingsBundle().settings;
-  assert.equal(store.saveSettings({ ...before, provider: 'openrouter' }, ['provider']), true);
-  let raw = null;
-  for (let i = 0; i < 30; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    raw = ls.getItem('superai.vault-data.superai.settings.v1');
-    if (raw) break;
-  }
-  assert.ok(raw, 'salinan pengaturan terenkripsi harus ada');
-  assert.ok(raw.includes(':'), 'salinan pengaturan harus terenkripsi');
-  assert.equal(raw.includes('sk-test'), false, 'isi pengaturan tidak boleh tersimpan plaintext');
-  const bundle = await store.loadSettingsBundleFromVault();
-  assert.ok(bundle, 'pengaturan terenkripsi harus bisa dibaca saat brankas terbuka');
-  assert.equal(bundle.settings.provider, 'openrouter');
-  assert.equal(bundle.settings.openrouterKey, 'sk-test');
+  assert.equal(store.saveSettings({ ...before, provider: 'openrouter', temperature: 0.4 }, ['provider', 'temperature']), true);
+  // Simpan berjalan serentak: localStorage langsung berisi pengaturan terbaru.
+  const saved = JSON.parse(ls.getItem('superai.settings.v1'));
+  assert.equal(saved.provider, 'openrouter');
+  assert.equal(saved.temperature, 0.4);
+  assert.equal(saved.openrouterKey, '', 'kunci rahasia tidak boleh ikut ke localStorage');
+  assert.equal(ls.getItem('superai.vault-data.superai.settings.v1'), null, 'tidak boleh ada salinan pengaturan kedua');
+  // Salinan lama dari versi sebelumnya tidak boleh menimpa pengaturan terbaru dan dibersihkan.
+  ls.setItem('superai.vault-data.superai.settings.v1', JSON.stringify({ provider: 'lama', temperature: 0.9 }));
+  const bundle = store.loadSettingsBundle();
+  assert.equal(bundle.settings.provider, 'openrouter', 'pengaturan terbaru dari localStorage yang dipakai');
+  assert.equal(bundle.settings.temperature, 0.4);
+  assert.equal(bundle.settings.openrouterKey, 'sk-test', 'kunci rahasia tetap dari brankas');
+  assert.equal(ls.getItem('superai.vault-data.superai.settings.v1'), null, 'salinan pengaturan lama dibersihkan');
 }));
 
 test('Vault integration: baca data terdekripsi saat vault terbuka', withBrowser(async (ls) => {
