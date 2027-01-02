@@ -9,6 +9,7 @@ import { buildApiMessages, streamChat } from '@/lib/client';
 import { usePromptSeed } from '@/lib/hooks';
 import { uid } from '@/lib/store';
 import { recordStudioHistory, registerStudioHistoryAdapter } from '@/lib/studio-save';
+import { publishArtifact } from '@/lib/shared-bus';
 import { useStudioSendResult } from '@/components/SendToServiceBar';
 import type { PromptSeed, Settings, UIMessage } from '@/lib/types';
 
@@ -168,6 +169,7 @@ export default function ChatAiStudio({
     setError('');
     const userMsg: UIMessage = { id: uid(), role: 'user', content: isi, mode: 'chat', ts: Date.now() };
     const riwayat = [...pesan, userMsg];
+    void publishArtifact({ from: 'chat', to: 'chatai', type: 'chat', kind: 'chatai', data: { role: 'user', content: userMsg.content, conversationId: activeId } }).catch(() => {});
     // update title on first message
     setKonvList((prev) =>
       prev.map((c) =>
@@ -213,6 +215,7 @@ export default function ChatAiStudio({
             setKonvList((prev) =>
               prev.map((c) => (c.id === activeId ? { ...c, messages: [...riwayat, balasan], updatedAt: Date.now() } : c)),
             );
+            void publishArtifact({ from: 'chatai', to: 'chat', type: 'ai', kind: 'chatai', data: { role: 'assistant', content: balasan.content, provider: balasan.provider, conversationId: activeId } }).catch(() => {});
             setStream('');
             setBusy(false);
           },

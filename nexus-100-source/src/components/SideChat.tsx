@@ -6,6 +6,7 @@ import PrivacyNotice from './PrivacyNotice';
 import { scanPrivacy } from '@/lib/privacy-guard';
 import { buildApiMessages, streamChat } from '@/lib/client';
 import { ATTACHMENT_LIMITS, attachmentName, filesFromDataTransfer, mergeAttachments, readAttachments, toChatAttachments, type PickedAttachment } from '@/lib/attachments';
+import { publishArtifact } from '@/lib/shared-bus';
 import { memoryPrompt } from '@/lib/nexus';
 import { activeEmployeePrompt } from '@/lib/employees';
 import { uid } from '@/lib/store';
@@ -188,6 +189,7 @@ export default function SideChat({ open, onClose, settings, onQuota, tab }: Prop
               provider: done?.provider ?? provider,
             };
             setMessages((now) => [...now, ai]);
+            void publishArtifact({ from: 'ai', to: 'chat', type: 'ai', kind: 'chat', data: { role: 'assistant', content: ai.content, provider: ai.provider, contextTab: tab } }).catch(() => {});
             setStream('');
             setBusy(false);
           },
@@ -226,6 +228,7 @@ export default function SideChat({ open, onClose, settings, onQuota, tab }: Prop
     };
     const history = [...messages, user];
     setMessages(history);
+    void publishArtifact({ from: 'chat', to: 'chat', type: 'chat', kind: 'chat', data: { role: 'user', content: user.content, contextTab: tab }, attachments: hasilLampiran.attachments }).catch(() => {});
     setDraft('');
     setLampiran([]);
     await run(history);

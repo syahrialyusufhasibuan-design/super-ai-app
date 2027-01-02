@@ -1,5 +1,6 @@
 /** Simpan/muat hasil dan input terakhir tiap studio di localStorage supaya reload mengembalikan kondisi penuh. */
 import { laporkanGagalSimpan } from './store';
+import { getScopeAttachments } from './bus-attachments';
 
 const STORE = 'superai.studio-results.v1';
 const INPUT_STORE = 'superai.studio-inputs.v1';
@@ -291,7 +292,7 @@ export function saveStudioResult(studio: string, data: string): void {
   // Bagikan hasil ke bus antar studio agar studio lain bisa membacanya saat runtime.
   if (typeof window !== 'undefined') {
     void import('./studio-data-bus')
-      .then(({ busSendResult }) => busSendResult(studio, data))
+      .then(({ busSendResult }) => busSendResult(studio, data, { attachments: getScopeAttachments(studio) }))
       .catch(() => {});
   }
 }

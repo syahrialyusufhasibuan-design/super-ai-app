@@ -37,6 +37,7 @@ import { buildApiMessages, enhancePrompt, streamChat, type ProviderSkipped } fro
 import { liveTranscript, speak, startListening, stopSpeak, sttSupported, ttsSupported } from '@/lib/browser-ai';
 import { titleFrom, uid } from '@/lib/store';
 import { mergeAttachments, readAttachments, toChatAttachments } from '@/lib/attachments';
+import { publishArtifact } from '@/lib/shared-bus';
 import { useWorkspaceAttachments } from './WorkspaceAttachments';
 import { memoryPrompt } from '@/lib/nexus';
 import { activeEmployeePrompt, loadEmployeeState, roleById } from '@/lib/employees';
@@ -252,6 +253,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
               panel: shots.length ? shots : undefined,
             };
             mutate(conv.id, (c) => ({ ...c, messages: [...c.messages, ai] }));
+            void publishArtifact({ from: 'ai', to: 'chat', type: 'ai', kind: 'chat', data: { role: 'assistant', content: ai.content, provider: info.provider, conversationId: conv.id } }).catch(() => {});
             setStream('');
             setBusy(false);
           },
@@ -339,6 +341,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     };
     const history = [...conv.messages, user];
     mutate(conv.id, (c) => ({ ...c, messages: history, title: c.messages.length ? c.title : titleFrom(user.content) }));
+    void publishArtifact({ from: 'chat', to: 'chat', type: 'chat', kind: 'chat', data: { role: 'user', content: user.content, conversationId: conv.id }, attachments: hasilLampiran.attachments }).catch(() => {});
     setDraft('');
     setAttachments([]);
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {

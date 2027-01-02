@@ -5,6 +5,7 @@ import { Download, Loader2, Send, Settings } from 'lucide-react';
 import { connectedConnections, loadConnections, type ConnectionId } from '@/lib/connections';
 import { download } from '@/lib/store';
 import { busSendResult } from '@/lib/studio-data-bus';
+import { getScopeAttachments } from '@/lib/bus-attachments';
 
 export interface SendToServiceProps {
   studio: string;
@@ -205,7 +206,7 @@ export function useStudioSendResult({ studio, title = '', brief = '', fileName =
   // Bagikan hasil aktif studio ke bus antar studio saat runtime.
   useEffect(() => {
     if (!content || !content.trim()) return;
-    void busSendResult(studio, content).catch(() => {});
+    void busSendResult(studio, content, { attachments: getScopeAttachments(studio) }).catch(() => {});
   }, [studio, content]);
 }
 

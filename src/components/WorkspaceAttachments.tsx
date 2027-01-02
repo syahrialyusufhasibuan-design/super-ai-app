@@ -9,6 +9,7 @@ import { activeProfileId } from '@/lib/profiles';
 import { scanPrivacy } from '@/lib/privacy-guard';
 import PrivacyNotice from './PrivacyNotice';
 import { loadAttachmentList, saveAttachmentList } from '@/lib/attachment-store';
+import { setScopeAttachments } from '@/lib/bus-attachments';
 
 interface WorkspaceAttachmentValue {
   attachments: PickedAttachment[];
@@ -91,6 +92,19 @@ export function WorkspaceAttachmentProvider({ children }: { children: ReactNode 
     })();
   }, [hydratedKey, storageKey, scope, store]);
   const attachments = useMemo(() => store[scope] ?? [], [store, scope]);
+  // Daftarkan lampiran aktif agar item bus bersama dari studio ini ikut membawanya.
+  useEffect(() => {
+    setScopeAttachments(
+      scope,
+      attachments.map((item) => ({
+        name: attachmentName(item),
+        mime: item.file.type || 'application/octet-stream',
+        size: item.file.size,
+        text: item.text,
+        dataUrl: item.dataUrl,
+      })),
+    );
+  }, [scope, attachments]);
   const value = useMemo<WorkspaceAttachmentValue>(
     () => ({
       attachments,

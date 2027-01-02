@@ -20,6 +20,8 @@ export type ModuleEventType =
   | 'settings:changed'
   | 'studio:result-saved'
   | 'studio:data-shared'
+  | 'artifact:published'
+  | 'artifact:attached'
   | 'external-service:synced'
   | 'external-service:failed';
 
