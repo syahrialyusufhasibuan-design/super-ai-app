@@ -34,5 +34,9 @@ export async function publishPwa(input: { name: string; html: string; token: str
     undefined,
     120_000,
   );
+  // Tombol Pasang dan service worker hanya bekerja di HTTPS; tolak alamat lain.
+  if (typeof res.url !== 'string' || !/^https:\/\//i.test(res.url)) {
+    throw new Error('Hosting tidak mengembalikan alamat HTTPS yang sah.');
+  }
   return { ...res, warnings };
 }
