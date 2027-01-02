@@ -67,7 +67,12 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
   let chatReq = 0;
   let chatRes = 0;
   const pageErrors: string[] = [];
-  page.on('pageerror', (e) => pageErrors.push(String(e)));
+  page.on('pageerror', (e) => {
+    const lokasi = (e.stack || '').split('\n').slice(0, 3).join(' | ');
+    const detail = `${e.name}: ${e.message}${lokasi ? ' @ ' + lokasi : ''}`;
+    pageErrors.push(detail);
+    log.push('PAGEERROR: ' + detail);
+  });
 
   const JALUR = ['/api/chat', '/api/app-publish', '/api/publish'];
   const jalurDari = (url: string) => JALUR.find((j) => url.includes(j));
@@ -92,9 +97,41 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
     log.push(`RESPON ${jalur}: ${res.status()} ${res.url()}`);
   });
 
+  /** Catat apakah localStorage settings terbaca oleh halaman. */
+  const logSettings = async (tahap: string) => {
+    const info = await page.evaluate(() => {
+      const raw = localStorage.getItem('superai.settings.v1');
+      const vault = localStorage.getItem('superai.vault.v1');
+      let tokenAda = false;
+      let tokenPanjang = 0;
+      try {
+        const s = raw ? (JSON.parse(raw) as { netlifyToken?: unknown }) : null;
+        tokenAda = typeof s?.netlifyToken === 'string' && s.netlifyToken.length > 0;
+        tokenPanjang = tokenAda ? String(s?.netlifyToken).length : 0;
+      } catch {
+        tokenAda = false;
+      }
+      return {
+        settingsAda: Boolean(raw),
+        settingsPanjang: raw ? raw.length : 0,
+        tokenAda,
+        tokenPanjang,
+        vaultAda: Boolean(vault),
+        profil: localStorage.getItem('superai.active-profile.v1'),
+      };
+    });
+    log.push(`LOCALSTORAGE SETTINGS (${tahap}): ` + JSON.stringify(info));
+  };
+
   // Siapkan localStorage sebelum halaman dibuka: settings berisi token + conversation aktif.
   await page.addInitScript(
     ({ settings, conv }) => {
+      // Skrip init ikut disuntik ke iframe pratinjau ber-sandbox; hanya jalan di frame utama.
+      try {
+        if (window.self !== window.top) return;
+      } catch {
+        return;
+      }
       localStorage.removeItem('superai.vault-data.conversations');
       // Tanpa brankas aktif, netlifyToken dibaca langsung dari localStorage settings.
       localStorage.removeItem('superai.vault.v1');
@@ -112,6 +149,7 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
 
   const chatInput = page.locator('textarea[placeholder*="Tanya apa pun"]');
   await expect(chatInput).toBeVisible({ timeout: 30000 });
+  await logSettings('sebelum kirim');
 
   await chatInput.click();
   await chatInput.fill('@@tool website brief="landing page kafe sejuk dengan menu, galeri, dan tombol WhatsApp"');
@@ -122,6 +160,8 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
   const simpan = page.getByText(/Simpan: \/apps\//);
   await expect(simpan).toBeVisible({ timeout: 60000 });
   await expect(page.getByText(`Simpan: /apps/${APP_ID}`)).toBeVisible({ timeout: 15000 });
+  log.push(`STATUS /api/chat terpicu: ${chatReq > 0 ? 'ya' : 'tidak'} (permintaan=${chatReq}, respons=${chatRes})`);
+  await logSettings('setelah kartu muncul');
   const ringkasan = page.getByText('Pratinjau website');
   await expect(ringkasan).toBeVisible({ timeout: 30000 });
   await page.waitForTimeout(500);
@@ -178,10 +218,13 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
   const href = await httpsLink.getAttribute('href');
   expect(href).toMatch(/^https:\/\//);
 
+  log.push(`RINGKASAN: /api/chat terpicu=${chatReq > 0 ? 'ya' : 'tidak'}, pageerror=${pageErrors.length}`);
   console.log('=== LOG PERMINTAAN/RESPON ===\n' + log.join('\n'));
   console.log('=== PAGEERROR ===\n' + (pageErrors.join('\n') || '(tidak ada)'));
   console.log('=== TAUTAN HTTPS ===\n' + href);
 
   expect(chatReq).toBe(1);
   expect(chatRes).toBe(1);
+  expect(chatReq > 0 ? 'ya' : 'tidak').toBe('ya');
+  expect(pageErrors).toHaveLength(0);
 });
