@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 
-const NETLIFY_TOKEN = process.env.NETLIFY_TOKEN ?? 'test-token-uji-abc';
+// Token uji tetap: jangan pernah menyalin token Netlify asli dari env ke localStorage atau log.
+const NETLIFY_TOKEN = 'test-token-uji-abc';
 const APP_ID = 'app-uji-kafe';
 
 /**
@@ -84,7 +85,14 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
     log.push(`PERMINTAAN ${jalur}: ${req.method()} ${req.url()}`);
     try {
       const post = req.postDataJSON() as Record<string, unknown>;
-      log.push(`  BADAN ${jalur}: ` + JSON.stringify({ ...post, html: post.html ? '[terpotong]' : post.html, zip: post.zip ? '[terpotong]' : post.zip }).slice(0, 200));
+      const aman = {
+        ...post,
+        token: post.token ? '[disembunyikan]' : post.token,
+        html: post.html ? '[terpotong]' : post.html,
+        zip: post.zip ? '[terpotong]' : post.zip,
+        settings: post.settings ? '[disembunyikan]' : post.settings,
+      };
+      log.push(`  BADAN ${jalur}: ` + JSON.stringify(aman).slice(0, 200));
     } catch {
       log.push(`  BADAN ${jalur} (raw): ` + String(req.postData()).slice(0, 200));
     }
