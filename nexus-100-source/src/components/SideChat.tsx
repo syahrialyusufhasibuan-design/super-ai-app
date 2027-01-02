@@ -24,6 +24,7 @@ import {
 } from '@/lib/side-chat';
 import { TAB_LABEL, type WorkspaceTab } from '@/lib/router';
 import type { Settings, UIMessage } from '@/lib/types';
+import type { Tab } from './Sidebar';
 
 interface Props {
   open: boolean;
@@ -32,6 +33,8 @@ interface Props {
   onQuota: (ms: number) => void;
   /** Tab studio yang sedang terbuka; drafnya ikut dikirim sebagai konteks. */
   tab: string;
+  onSwitchTab?: (tab: Tab) => void;
+  setAppTabId?: (id: string) => void;
 }
 
 interface InfoKonteks {
@@ -43,7 +46,12 @@ interface InfoKonteks {
 const KONTEKS_KOSONG: InfoKonteks = { pratinjau: '', dipakai: 0, terpotong: false };
 
 /** Chat ringan di samping studio aktif agar pengguna bisa bertanya tanpa pindah tab. */
-export default function SideChat({ open, onClose, settings, onQuota, tab }: Props) {
+export default function SideChat({ open, onClose, settings, onQuota, tab, onSwitchTab, setAppTabId }: Props) {
+  const openAppStudio = (appId: string) => {
+    if (!onSwitchTab) return;
+    setAppTabId?.(appId);
+    onSwitchTab('app');
+  };
   const [messages, setMessages] = useState<UIMessage[]>([]);
   const [ready, setReady] = useState(false);
   const [draft, setDraft] = useState('');
@@ -379,7 +387,7 @@ export default function SideChat({ open, onClose, settings, onQuota, tab }: Prop
               {m.toolResults?.length ? (
                 <ChatToolCards
                   results={m.toolResults}
-                  onOpenAppStudio={() => {}}
+                  onOpenAppStudio={openAppStudio}
                   publishSettings={{ netlifyToken: settings.netlifyToken, onQuota }}
                 />
               ) : null}

@@ -576,7 +576,7 @@ export default function Home() {
         <StudioSendBar />
       </main>
 
-      <SideChat open={sideChatOpen} onClose={toggleSideChat} settings={settings} onQuota={setCooldownFor} tab={tab} />
+      <SideChat open={sideChatOpen} onClose={toggleSideChat} settings={settings} onQuota={setCooldownFor} tab={tab} onSwitchTab={setTab} setAppTabId={setAppTabId} />
 
       <CommandPalette
         open={paletteOpen}
