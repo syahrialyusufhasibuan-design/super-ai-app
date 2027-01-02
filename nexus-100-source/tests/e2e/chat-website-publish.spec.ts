@@ -115,6 +115,8 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
   await page.addInitScript(
     ({ settings, conv }) => {
       localStorage.removeItem('superai.vault-data.conversations');
+      // Tanpa brankas aktif, netlifyToken dibaca langsung dari localStorage settings.
+      localStorage.removeItem('superai.vault.v1');
       localStorage.removeItem('superai.ai-quota.v1');
       localStorage.removeItem('superai.ai-quota-harian.v1');
       localStorage.setItem('superai.active-profile.v1', JSON.stringify('utama'));
