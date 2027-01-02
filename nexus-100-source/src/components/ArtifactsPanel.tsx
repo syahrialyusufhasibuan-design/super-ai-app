@@ -29,6 +29,9 @@ import { loadDesigns, removeDesign } from '@/lib/design-store';
 import { loadTranscripts, removeTranscript } from '@/lib/transcripts';
 import { mergePdfReports, exportPdfLibReport } from '@/lib/doc-export';
 import { packArtifacts } from '@/lib/artifacts-pack';
+import { getSharedArtifacts, onArtifact, type SharedArtifact } from '@/lib/shared-bus';
+import { buildZip } from '@/lib/file-zip';
+import { text as zipText, type ZipEntry } from '@/lib/artifact-zip';
 import { checkApp, checkCoder, checkDesign, checkGame, checkPlan, checkReport, checkSong, type CheckVerdict } from '@/lib/artifact-check';
 import { loadCoders } from '@/lib/workfs';
 import { loadGames, removeGame } from '@/lib/game-store';
@@ -66,6 +69,24 @@ export default function ArtifactsPanel() {
   const [checking, setChecking] = useState(false);
   const [verdicts, setVerdicts] = useState<Record<string, CheckVerdict>>({});
   const [msg, setMsg] = useState('');
+  const [sharedArtifacts, setSharedArtifacts] = useState<SharedArtifact[]>([]);
+  const [packingBus, setPackingBus] = useState(false);
+  const [busMsg, setBusMsg] = useState('');
+
+  const refreshShared = async () => {
+    try {
+      const list = await getSharedArtifacts();
+      setSharedArtifacts(list);
+    } catch {
+      setSharedArtifacts([]);
+    }
+  };
+
+  useEffect(() => {
+    void refreshShared();
+    const off = onArtifact(() => { void refreshShared(); });
+    return () => off();
+  }, []);
 
   const reports = loadReports();
   const apps = (() => {
@@ -187,6 +208,75 @@ export default function ArtifactsPanel() {
     }
   };
 
+  const downloadAttachment = (a: SharedArtifact, att: SharedArtifact['attachments'][number]) => {
+    try {
+      if (att.dataUrl) {
+        const anchor = document.createElement('a');
+        anchor.href = att.dataUrl;
+        anchor.download = att.name;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        return;
+      }
+      const blob = new Blob([att.text || ''], { type: att.mime || 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = att.name;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setBusMsg((e as Error).message || 'Unduh gagal');
+    }
+  };
+
+  const packBus = async () => {
+    setPackingBus(true);
+    setBusMsg('');
+    try {
+      const entries: ZipEntry[] = [];
+      for (const a of sharedArtifacts) {
+        const dir = `${a.from || 'bus'}/${a.id}`;
+        entries.push({ path: `${dir}/artefak.json`, data: zipText(JSON.stringify(a, null, 2)) });
+        for (const att of a.attachments) {
+          if (att.dataUrl) {
+            const m = att.dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+            if (m) {
+              const bin = atob(m[2]);
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              entries.push({ path: `${dir}/${att.name}`, data: bytes });
+            }
+          } else if (att.text) {
+            entries.push({ path: `${dir}/${att.name}`, data: zipText(att.text) });
+          }
+        }
+      }
+      if (entries.length === 0) {
+        setBusMsg('Belum ada file hasil di bus bersama.');
+        return;
+      }
+      const bytes = await buildZip(entries);
+      const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `ruang-kerja-proyek-${new Date().toISOString().slice(0, 10)}.zip`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setBusMsg(`ZIP berisi ${entries.length} berkas dari ${sharedArtifacts.length} artefak.`);
+    } catch (e) {
+      setBusMsg((e as Error).message || 'Pengemasan gagal');
+    } finally {
+      setPackingBus(false);
+    }
+  };
+
   return (
     <section className="flex h-full min-h-0 flex-col bg-[#090B10]">
       <WorkspaceAttachmentDock inline title="Lampiran File Forge" />
@@ -262,6 +352,59 @@ export default function ArtifactsPanel() {
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>
+      </div>
+
+      {/* Ruang kerja proyek: file hasil dari bus bersama (kode, dokumen, gambar) */}
+      <div className="border-b border-white/5 bg-[#0B0E17] px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Archive className="h-4 w-4 text-cyan-400" />
+          <span className="text-[12px] font-medium text-slate-200">Ruang Kerja Proyek (bus bersama)</span>
+          <span className="text-[11px] text-zinc-500">{sharedArtifacts.length} artefak · {sharedArtifacts.reduce((n, a) => n + a.attachments.length, 0)} lampiran</span>
+          <button
+            onClick={packBus}
+            disabled={packingBus || sharedArtifacts.length === 0}
+            className="ml-auto flex items-center gap-1.5 rounded-lg bg-sky-600/80 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-sky-500 disabled:opacity-40"
+          >
+            {packingBus ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Archive className="h-3.5 w-3.5" />}
+            Ekspor ZIP
+          </button>
+          <button onClick={() => void refreshShared()} className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10" title="Muat ulang">
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        {busMsg && <p className="mt-1 text-[11px] text-cyan-300/90">{busMsg}</p>}
+        {sharedArtifacts.length === 0 ? (
+          <p className="mt-2 text-[11px] text-zinc-500">Belum ada file hasil di bus bersama. Buat gambar/slide/website dari chat agar muncul di sini.</p>
+        ) : (
+          <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto">
+            {sharedArtifacts.map((a) => (
+              <li key={a.id} className="rounded-lg border border-white/5 bg-[#0F141E] px-3 py-2">
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="font-medium text-slate-200">{a.from}</span>
+                  <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] uppercase text-zinc-500">{a.kind}</span>
+                  <span className="ml-auto text-zinc-500">{new Date(a.timestamp).toLocaleString('id-ID')}</span>
+                </div>
+                {a.data && a.data.length < 200 && (
+                  <p className="mt-1 line-clamp-2 text-[10px] text-zinc-400">{a.data}</p>
+                )}
+                {a.attachments.length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {a.attachments.map((att, i) => (
+                      <button
+                        key={i}
+                        onClick={() => downloadAttachment(a, att)}
+                        className="flex items-center gap-1 rounded bg-white/5 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-white/10"
+                        title={`Unduh ${att.name}`}
+                      >
+                        <Download className="h-3 w-3" /> {att.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
