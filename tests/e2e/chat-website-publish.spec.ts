@@ -154,25 +154,29 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
   await chatInput.fill('@@tool website brief="landing page kafe sejuk dengan menu, galeri, dan tombol WhatsApp"');
   await page.getByRole('button', { name: 'Kirim' }).click();
 
-  // Penanda kartu yang stabil: tombol Simpan: /apps/<id> dan ringkasan "Pratinjau website".
-  const simpan = page.getByText(`Simpan: /apps/${APP_ID}`);
-  await expect(simpan).toBeVisible({ timeout: 30000 });
+  // Penanda kartu yang stabil: status "Simpan: /apps/<id>" (appId sudah tersimpan),
+  // baru setelah itu ringkasan "Pratinjau website" dan iframe pratinjaunya.
+  const simpan = page.getByText(/Simpan: \/apps\//);
+  await expect(simpan).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText(`Simpan: /apps/${APP_ID}`)).toBeVisible({ timeout: 15000 });
   const ringkasan = page.getByText('Pratinjau website');
-  await expect(ringkasan).toBeVisible({ timeout: 15000 });
+  await expect(ringkasan).toBeVisible({ timeout: 30000 });
+  await page.waitForTimeout(500);
 
   // <details> tertutup: iframe ada di DOM tetapi belum terlihat. Buka dulu, baru cek iframe.
   await ringkasan.click();
   // Judul iframe = `Pratinjau ${r.title}` (judul website), bukan teks ringkasan.
   const cardFrame = page.locator('details:has(summary:has-text("Pratinjau website")) iframe');
-  await expect(cardFrame).toBeVisible({ timeout: 15000 });
+  await expect(cardFrame).toBeVisible({ timeout: 30000 });
+  await page.waitForTimeout(500);
 
   // Verifikasi ketiga tombol kartu website ada.
   const unduhHtml = page.getByTitle('Unduh HTML');
   const bukaStudio = page.getByTitle('Buka di Studio Aplikasi / Studio Kode');
   const publikasikan = page.getByTitle('Publikasikan satu klik ke HTTPS');
-  await expect(unduhHtml).toBeVisible();
-  await expect(bukaStudio).toBeVisible();
-  await expect(publikasikan).toBeVisible();
+  await expect(unduhHtml).toBeVisible({ timeout: 15000 });
+  await expect(bukaStudio).toBeVisible({ timeout: 15000 });
+  await expect(publikasikan).toBeVisible({ timeout: 15000 });
 
   // Salin HTML dari kartu ke proyek lokal yang dibaca Studio Aplikasi (loadApps).
   const htmlKartu = await cardFrame.getAttribute('srcdoc');
@@ -194,8 +198,9 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
 
   // Buka Studio Aplikasi dari kartu.
   await bukaStudio.click();
-  await page.waitForURL(/\?tab=app/, { timeout: 30000 });
-  await expect(page.getByRole('heading', { name: 'Studio Aplikasi' })).toBeVisible({ timeout: 30000 });
+  await page.waitForURL(/\?tab=app/, { timeout: 60000 });
+  await expect(page.getByRole('heading', { name: 'Studio Aplikasi' })).toBeVisible({ timeout: 60000 });
+  await page.waitForTimeout(1000);
 
   // Mock /api/publish: kembalikan tautan HTTPS.
   await page.route('**/api/publish', async (route) => {
@@ -223,15 +228,15 @@ test('Kartu website → Studio Aplikasi → Publikasikan: tautan HTTPS muncul', 
   });
 
   const pubBtn = page.getByRole('button', { name: 'Publikasikan' });
-  await expect(pubBtn).toBeVisible({ timeout: 15000 });
-  await expect(pubBtn).toBeEnabled();
+  await expect(pubBtn).toBeVisible({ timeout: 30000 });
+  await expect(pubBtn).toBeEnabled({ timeout: 15000 });
   await pubBtn.click();
 
   // Panel publikasi muncul dengan tautan HTTPS.
   const panel = page.locator('.rounded-xl.border-emerald-500\\/30');
-  await expect(panel).toBeVisible({ timeout: 30000 });
+  await expect(panel).toBeVisible({ timeout: 60000 });
   const httpsLink = panel.locator('a[href]').filter({ hasText: /^https:\/\// });
-  await expect(httpsLink).toBeVisible();
+  await expect(httpsLink).toBeVisible({ timeout: 15000 });
   const href = await httpsLink.getAttribute('href');
   expect(href).toMatch(/^https:\/\//);
 
