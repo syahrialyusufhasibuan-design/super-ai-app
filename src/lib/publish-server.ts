@@ -12,10 +12,7 @@ const API = 'https://api.netlify.com/api/v1';
 export interface NetlifyPublishResult {
   url: string;
   siteId: string;
-  siteName?: string;
   adminUrl?: string;
-  deployId?: string;
-  state?: string;
 }
 
 interface NetlifySite {
@@ -146,9 +143,6 @@ export async function publishToNetlify(input: NetlifyPublishInput): Promise<Netl
   return {
     url,
     siteId,
-    siteName,
     adminUrl: site.admin_url,
-    deployId: deploy.id,
-    state: deploy.state ?? 'unknown',
   };
 }

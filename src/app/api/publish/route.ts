@@ -29,11 +29,7 @@ export async function POST(req: NextRequest) {
     return Response.json({
       url: 'https://contoh-situs-kafe.netlify.app',
       siteId: 'contoh-situs-kafe',
-      siteName: 'Contoh Situs Kafe',
       adminUrl: 'https://app.netlify.com/sites/contoh-situs-kafe/deploys',
-      deployId: 'deploy-uji',
-      state: 'published',
-      warnings: [],
     });
   }
 

@@ -5,15 +5,11 @@
  */
 import { buildPwaZip } from './pwa-export';
 import { postJson } from './client';
-import type { PublishInfo } from './types';
 
 export interface PublishResult {
   url: string;
   siteId: string;
-  siteName?: string;
   adminUrl?: string;
-  deployId?: string;
-  state?: string;
   warnings: string[];
 }
 
@@ -39,8 +35,4 @@ export async function publishPwa(input: { name: string; html: string; token: str
     120_000,
   );
   return { ...res, warnings };
-}
-
-export function publishInfoOf(result: PublishResult): PublishInfo {
-  return { siteId: result.siteId, url: result.url, at: Date.now() };
 }

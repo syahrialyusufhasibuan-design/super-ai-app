@@ -17,7 +17,7 @@ export default function PublishPanel({ result, onClose }: { result: PublishResul
     }
   }, [result.url]);
 
-  const warnings = result.warnings ?? [];
+  const warnings = result.warnings;
   return (
     <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-100">
       <div className="mb-2 flex items-start gap-2">
