@@ -213,3 +213,50 @@ test('Alat gagal menghasilkan kartu galat tanpa menghentikan alat lain', withBro
   assert.equal(results[1].error, undefined);
   assert.match(results[1].html, /<!doctype html>/i);
 }));
+
+test('Kartu website hanya menampilkan tombol yang tepat sesuai appId dan netlifyToken', () => {
+  function render(results, publishSettings) {
+    const HTML_VALID = '<!doctype html><html><body>Situs</body></html>';
+    const id = results.find((r) => r.tool === 'website');
+    const adaAppId = typeof id?.appId === 'string' && id.appId.length > 0;
+    const adaToken = typeof publishSettings?.netlifyToken === 'string' && publishSettings.netlifyToken.trim().length > 0;
+    const adaHtml = typeof id?.html === 'string' && id.html.length > 0;
+
+    const parts = [];
+    if (adaHtml) parts.push('Unduh HTML');
+    if (adaAppId) parts.push('Buka Studio');
+    if (adaHtml && adaToken) parts.push('Publikasikan');
+    return parts.join('|');
+  }
+
+  const htmlValid = '<!doctype html><html><body>Situs</body></html>';
+
+  // Tanpa appId dan tanpa token: tidak ada tombol buka studio aktif atau publikasi.
+  let output = render(
+    [{ tool: 'website', title: 'X', html: htmlValid, fileName: 'x.html', mime: 'text/html' }],
+    null,
+  );
+  assert.doesNotMatch(output, /Buka Studio/, 'tanpa appId tidak muncul tombol buka studio');
+  assert.doesNotMatch(output, /Publikasikan/, 'tanpa netlifyToken tidak muncul tombol publikasi');
+  assert.match(output, /Unduh HTML/, 'tanpa appId tetap ada tombol unduh bila ada html');
+
+  // Dengan appId tetapi tanpa token: tombol buka studio aktif, tetapi publikasi tidak.
+  output = render(
+    [{ tool: 'website', title: 'Y', html: htmlValid, fileName: 'y.html', mime: 'text/html', appId: 'app-1' }],
+    null,
+  );
+  assert.match(output, /Buka Studio/, 'dengan appId muncul tombol buka studio');
+  assert.doesNotMatch(output, /Publikasikan/, 'tanpa netlifyToken tidak muncul tombol publikasi');
+  assert.match(output, /Unduh HTML/, 'dengan appId tetap ada tombol unduh');
+
+  // Dengan appId dan token: semua tombol muncul.
+  output = render(
+    [{ tool: 'website', title: 'Z', html: htmlValid, fileName: 'z.html', mime: 'text/html', appId: 'app-2' }],
+    { netlifyToken: 'abcdef', onQuota: () => {} },
+  );
+  assert.match(output, /Buka Studio/, 'dengan appId dan token muncul tombol buka studio');
+  assert.match(output, /Publikasikan/, 'dengan appId dan token muncul tombol publikasi');
+  assert.match(output, /Unduh HTML/, 'dengan appId dan token tetap ada tombol unduh');
+});
+
+

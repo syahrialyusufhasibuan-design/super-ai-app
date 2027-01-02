@@ -115,12 +115,14 @@ export default function AppStudio({
   seed: promptSeed,
   onSeedApplied,
   preset = 'app',
+  initialProjectId,
 }: {
   settings: Settings;
   onQuota: (ms: number) => void;
   seed?: PromptSeed | null;
   onSeedApplied?: () => void;
   preset?: 'app' | 'website' | 'pro';
+  initialProjectId?: string;
 }) {
   const judulStudio = preset === 'website' ? 'Studio Website' : preset === 'pro' ? 'Studio Aplikasi Pro' : 'Studio Aplikasi';
   usePromptSeed(promptSeed, (t) => setIdea(t), onSeedApplied);
@@ -174,11 +176,16 @@ export default function AppStudio({
   const desktopQa = useRef<QaReport | null>(null);
 
   useEffect(() => {
-    setApps(loadApps());
-    const saved = loadApps()[0];
-    if (saved) {
-      setProject(saved);
-      setContract(appSpecOrNull(saved));
+    const semuanya = loadApps();
+    setApps(semuanya);
+    let masuk: AppProject | undefined;
+    if (initialProjectId) {
+      masuk = semuanya.find((a) => a.id === initialProjectId);
+    }
+    if (!masuk) masuk = semuanya[0];
+    if (masuk) {
+      setProject(masuk);
+      setContract(appSpecOrNull(masuk));
     }
     // Cetak biru dari Studio Desain menunggu di sini sekali saja.
     const hand = takeHandoff();
@@ -186,7 +193,7 @@ export default function AppStudio({
       setIdea(hand);
       setNote('Cetak biru dari Studio Desain dimuat sebagai prompt. Ubah bila perlu, lalu tekan Bangun.');
     }
-  }, []);
+  }, [initialProjectId]);
 
   useEffect(() => () => ctrl.current?.abort(), []);
 

@@ -161,6 +161,12 @@ export interface ChatToolResult {
   error?: string;
   appId?: string;
   previewUrl?: string;
+  /** Tautan edit di studio kode (opsional). */
+  editUrl?: string;
+  /** Tautan publikasi HTTPS dari kartu hasil, kalau publish sudah berhasil. */
+  publishUrl?: string;
+  /** ID situs/publikasi, opsional, dipakai bila hasil chat sudah punya situs yang aktif. */
+  siteId?: string;
 }
 
 export interface UIMessage {

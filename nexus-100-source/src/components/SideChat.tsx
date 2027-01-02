@@ -376,7 +376,13 @@ export default function SideChat({ open, onClose, settings, onQuota, tab }: Prop
                 </div>
               ) : null}
               <Markdown text={m.content} />
-              {m.toolResults?.length ? <ChatToolCards results={m.toolResults} publishSettings={{ netlifyToken: settings.netlifyToken, onQuota }} /> : null}
+              {m.toolResults?.length ? (
+                <ChatToolCards
+                  results={m.toolResults}
+                  onOpenAppStudio={() => {}}
+                  publishSettings={{ netlifyToken: settings.netlifyToken, onQuota }}
+                />
+              ) : null}
               {m.role === 'assistant' && (
                 <button
                   onClick={() => navigator.clipboard?.writeText(m.content).catch(() => undefined)}

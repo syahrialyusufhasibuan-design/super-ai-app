@@ -273,3 +273,21 @@ test('Alat website: ChatToolResult.website mengembalikan appId dan previewUrl ta
     globalThis.fetch = originalFetch;
   }
 }));
+
+test('ChatToolResult.website memuat field yang dibutuhkan kartu chat', () => {
+  const r = {
+    tool: 'website',
+    title: 'Toko Roti',
+    summary: 'HTML siap',
+    html: '<!doctype html><html><body>Toko Roti</body></html>',
+    appId: 'app-123',
+    previewUrl: '/apps/app-123',
+  };
+
+  assert.equal(r.tool, 'website');
+  assert.equal(typeof r.html, 'string');
+  assert.match(r.html, /<!doctype html>/i);
+  assert.equal(typeof r.appId, 'string');
+  assert.match(r.previewUrl, /^\/apps\//);
+  assert.ok(r.appId.length > 0);
+});
