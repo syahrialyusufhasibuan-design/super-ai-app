@@ -8,6 +8,7 @@ import { cacheGet, cacheSet, cleanHistory, describeError } from '@/lib/server-ut
 import { rateLimit, tooMany } from '@/lib/rateLimit';
 import type { ChatRequest, ModeId } from '@/lib/types';
 import { withHumanTone } from '@/lib/human-tone';
+import { STUDIO_TOOL_PROMPT } from '@/lib/studio-tool-prompt';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -97,7 +98,8 @@ export async function POST(req: NextRequest) {
 
   const settings = withDefaults(body.settings);
   const memoryBlock = typeof body.memory === 'string' ? body.memory.trim().slice(0, 6000) : '';
-  const systemPrompt = withHumanTone(def.system, settings.humanMode) + (memoryBlock ? `\n\n${memoryBlock}` : '');
+  const toolPrompt = def.kind === 'chat' ? `\n\n${STUDIO_TOOL_PROMPT}` : '';
+  const systemPrompt = withHumanTone(def.system, settings.humanMode) + (memoryBlock ? `\n\n${memoryBlock}` : '') + toolPrompt;
   const messages: Msg[] = [{ role: 'system', content: systemPrompt }, ...history];
   const spec = specFor(settings, mode);
 

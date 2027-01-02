@@ -146,6 +146,21 @@ export interface PromptSeed {
   inputs?: Record<string, string>;
 }
 
+/** Hasil aksi studio yang dipanggil dari chat lewat alat `@@tool`. */
+export interface ChatToolResult {
+  tool: string;
+  title: string;
+  summary: string;
+  artifactId?: string;
+  fileName?: string;
+  mime?: string;
+  imageUrl?: string;
+  html?: string;
+  slides?: { title: string; bullets: string[] }[];
+  markdown?: string;
+  error?: string;
+}
+
 export interface UIMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -156,6 +171,8 @@ export interface UIMessage {
   sources?: Source[];
   panel?: PanelShot[];
   attachments?: Attachment[];
+  /** Kartu hasil aksi studio (gambar, slide, website) yang tampil di chat. */
+  toolResults?: ChatToolResult[];
   media?: { type: 'image' | 'video' | 'audio'; url: string };
   error?: string;
 }

@@ -7,6 +7,8 @@ import { scanPrivacy } from '@/lib/privacy-guard';
 import { buildApiMessages, streamChat } from '@/lib/client';
 import { ATTACHMENT_LIMITS, attachmentName, filesFromDataTransfer, mergeAttachments, readAttachments, toChatAttachments, type PickedAttachment } from '@/lib/attachments';
 import { publishArtifact } from '@/lib/shared-bus';
+import { executeStudioTools, parseToolCalls, stripToolCalls, type ToolCall } from '@/lib/studio-tools';
+import ChatToolCards from './ChatToolCards';
 import { memoryPrompt } from '@/lib/nexus';
 import { activeEmployeePrompt } from '@/lib/employees';
 import { uid } from '@/lib/store';
@@ -157,6 +159,8 @@ export default function SideChat({ open, onClose, settings, onQuota, tab }: Prop
     abortRef.current = ctrl;
     let acc = '';
     let provider: string | undefined;
+    let toolCalls: ToolCall[] = [];
+    let toolMsgId = '';
     const last = history[history.length - 1];
     // Payload konteks dihitung sekali di sini dengan fungsi yang sama seperti indikator anggaran.
     const konteksStudio = lampirkanKonteks ? konteksTerkirim(tab).teks : '';
@@ -177,18 +181,21 @@ export default function SideChat({ open, onClose, settings, onQuota, tab }: Prop
           onMeta: (m) => { provider = m.provider; },
           onDelta: (t) => {
             acc += t;
-            setStream(acc);
+            setStream(stripToolCalls(acc));
           },
           onDone: (done) => {
+            const { calls: panggilanAlat, clean: hasilBersih } = parseToolCalls(acc);
+            toolCalls = panggilanAlat;
             const ai: UIMessage = {
               id: uid(),
               role: 'assistant',
-              content: acc || '(jawaban kosong — coba kirim ulang)',
+              content: hasilBersih || (panggilanAlat.length ? 'Siap, saya kerjakan lewat studio:' : '(jawaban kosong — coba kirim ulang)'),
               mode: 'chat',
               ts: Date.now(),
               provider: done?.provider ?? provider,
             };
             setMessages((now) => [...now, ai]);
+            if (panggilanAlat.length) toolMsgId = ai.id;
             void publishArtifact({ from: 'ai', to: 'chat', type: 'ai', kind: 'chat', data: { role: 'assistant', content: ai.content, provider: ai.provider, contextTab: tab } }).catch(() => {});
             setStream('');
             setBusy(false);
@@ -202,6 +209,19 @@ export default function SideChat({ open, onClose, settings, onQuota, tab }: Prop
         },
         ctrl.signal,
       );
+      if (toolMsgId && toolCalls.length) {
+        const hasilAlat = await executeStudioTools(toolCalls, {
+          settings,
+          messageId: toolMsgId,
+          onQuota: (ms: number) => onQuota(ms),
+        }).catch(() => []);
+        if (hasilAlat.length) {
+          const id = toolMsgId;
+          setMessages((now) => now.map((m) => (m.id === id ? { ...m, toolResults: [...(m.toolResults ?? []), ...hasilAlat] } : m)));
+        }
+        toolMsgId = '';
+        toolCalls = [];
+      }
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') setError(e instanceof Error ? e.message : 'Koneksi ke AI terputus.');
     } finally {
@@ -356,6 +376,7 @@ export default function SideChat({ open, onClose, settings, onQuota, tab }: Prop
                 </div>
               ) : null}
               <Markdown text={m.content} />
+              {m.toolResults?.length ? <ChatToolCards results={m.toolResults} /> : null}
               {m.role === 'assistant' && (
                 <button
                   onClick={() => navigator.clipboard?.writeText(m.content).catch(() => undefined)}

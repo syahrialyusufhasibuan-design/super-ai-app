@@ -10,6 +10,8 @@ import { usePromptSeed } from '@/lib/hooks';
 import { uid } from '@/lib/store';
 import { recordStudioHistory, registerStudioHistoryAdapter } from '@/lib/studio-save';
 import { publishArtifact } from '@/lib/shared-bus';
+import { executeStudioTools, parseToolCalls, stripToolCalls, type ToolCall } from '@/lib/studio-tools';
+import ChatToolCards from './ChatToolCards';
 import { useStudioSendResult } from '@/components/SendToServiceBar';
 import type { PromptSeed, Settings, UIMessage } from '@/lib/types';
 
@@ -184,6 +186,8 @@ export default function ChatAiStudio({
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     let acc = '';
+    let toolCalls: ToolCall[] = [];
+    let toolMsgId = '';
     let namaPenyedia = '';
     try {
       await streamChat(
@@ -196,7 +200,7 @@ export default function ChatAiStudio({
           },
           onDelta: (t) => {
             acc += t;
-            setStream(acc);
+            setStream(stripToolCalls(acc));
           },
           onDone: (done) => {
             if (done?.provider) {
@@ -204,10 +208,12 @@ export default function ChatAiStudio({
               setProvider(namaPenyedia);
               onProvider?.(namaPenyedia);
             }
+            const { calls: panggilanAlat, clean: hasilBersih } = parseToolCalls(acc);
+            toolCalls = panggilanAlat;
             const balasan: UIMessage = {
               id: uid(),
               role: 'assistant',
-              content: acc || '(jawaban kosong — coba kirim ulang)',
+              content: hasilBersih || (panggilanAlat.length ? 'Siap, saya kerjakan lewat studio:' : '(jawaban kosong — coba kirim ulang)'),
               mode: 'chat',
               ts: Date.now(),
               provider: namaPenyedia || undefined,
@@ -215,6 +221,7 @@ export default function ChatAiStudio({
             setKonvList((prev) =>
               prev.map((c) => (c.id === activeId ? { ...c, messages: [...riwayat, balasan], updatedAt: Date.now() } : c)),
             );
+            if (panggilanAlat.length) toolMsgId = balasan.id;
             void publishArtifact({ from: 'chatai', to: 'chat', type: 'ai', kind: 'chatai', data: { role: 'assistant', content: balasan.content, provider: balasan.provider, conversationId: activeId } }).catch(() => {});
             setStream('');
             setBusy(false);
@@ -228,6 +235,25 @@ export default function ChatAiStudio({
         },
         ctrl.signal,
       );
+      if (toolMsgId && toolCalls.length) {
+        const hasilAlat = await executeStudioTools(toolCalls, {
+          settings,
+          messageId: toolMsgId,
+          onQuota: onQuota ? (ms: number) => onQuota(ms) : undefined,
+        }).catch(() => []);
+        if (hasilAlat.length) {
+          const id = toolMsgId;
+          setKonvList((prev) =>
+            prev.map((c) =>
+              c.id === activeId
+                ? { ...c, messages: c.messages.map((m) => (m.id === id ? { ...m, toolResults: [...(m.toolResults ?? []), ...hasilAlat] } : m)) }
+                : c,
+            ),
+          );
+        }
+        toolMsgId = '';
+        toolCalls = [];
+      }
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') setError(e instanceof Error ? e.message : 'Koneksi ke AI terputus.');
     } finally {
@@ -339,7 +365,14 @@ export default function ChatAiStudio({
                 <div
                   className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${m.role === 'user' ? 'bg-indigo-600/80 text-white' : 'glass text-zinc-200'}`}
                 >
-                  {m.role === 'assistant' ? <Markdown text={m.content} /> : <p className="whitespace-pre-wrap break-words">{m.content}</p>}
+                  {m.role === 'assistant' ? (
+                    <>
+                      <Markdown text={m.content} />
+                      <ChatToolCards results={m.toolResults} />
+                    </>
+                  ) : (
+                    <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                  )}
                 </div>
               </div>
             ))}

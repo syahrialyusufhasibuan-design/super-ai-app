@@ -38,6 +38,8 @@ import { liveTranscript, speak, startListening, stopSpeak, sttSupported, ttsSupp
 import { titleFrom, uid } from '@/lib/store';
 import { mergeAttachments, readAttachments, toChatAttachments } from '@/lib/attachments';
 import { publishArtifact } from '@/lib/shared-bus';
+import { executeStudioTools, parseToolCalls, stripToolCalls, type ToolCall } from '@/lib/studio-tools';
+import ChatToolCards from './ChatToolCards';
 import { useWorkspaceAttachments } from './WorkspaceAttachments';
 import { memoryPrompt } from '@/lib/nexus';
 import { activeEmployeePrompt, loadEmployeeState, roleById } from '@/lib/employees';
@@ -215,6 +217,8 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     let acc = '';
     let info: { provider?: string; sources?: Source[] } = {};
     let shots: PanelShot[] = [];
+    let toolCalls: ToolCall[] = [];
+    let toolMsgId = '';
 
     try {
       await streamChat(
@@ -234,7 +238,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
           onProviderSkipped: (event) => setSkipped((now) => [...now.filter((item) => item.providerId !== event.providerId), event].slice(-6)),
           onDelta: (t) => {
             acc += t;
-            setStream(acc);
+            setStream(stripToolCalls(acc));
           },
           onDone: (done) => {
             if (done?.provider) {
@@ -242,10 +246,12 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
               setMeta(info);
               onProvider(done.provider);
             }
+            const { calls: panggilanAlat, clean: hasilBersih } = parseToolCalls(acc);
+            toolCalls = panggilanAlat;
             const ai: UIMessage = {
               id: uid(),
               role: 'assistant',
-              content: acc || '(jawaban kosong — coba kirim ulang)',
+              content: hasilBersih || (panggilanAlat.length ? 'Siap, saya kerjakan lewat studio:' : '(jawaban kosong — coba kirim ulang)'),
               mode,
               ts: Date.now(),
               provider: info.provider,
@@ -253,6 +259,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
               panel: shots.length ? shots : undefined,
             };
             mutate(conv.id, (c) => ({ ...c, messages: [...c.messages, ai] }));
+            if (panggilanAlat.length) toolMsgId = ai.id;
             void publishArtifact({ from: 'ai', to: 'chat', type: 'ai', kind: 'chat', data: { role: 'assistant', content: ai.content, provider: info.provider, conversationId: conv.id } }).catch(() => {});
             setStream('');
             setBusy(false);
@@ -266,6 +273,24 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
         },
         ctrl.signal,
       );
+      if (toolMsgId && toolCalls.length) {
+        setNote('Menjalankan aksi studio…');
+        const hasilAlat = await executeStudioTools(toolCalls, {
+          settings,
+          messageId: toolMsgId,
+          onQuota: (ms: number) => onQuota(ms),
+        }).catch(() => []);
+        setNote('');
+        if (hasilAlat.length) {
+          const id = toolMsgId;
+          mutate(conv.id, (c) => ({
+            ...c,
+            messages: c.messages.map((m) => (m.id === id ? { ...m, toolResults: [...(m.toolResults ?? []), ...hasilAlat] } : m)),
+          }));
+        }
+        toolMsgId = '';
+        toolCalls = [];
+      }
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') {
         const offline = typeof navigator !== 'undefined' && navigator.onLine === false && !isStrictOffline();
@@ -276,7 +301,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
     } finally {
       setBusy(false);
     }
-  }, [requestBody, onQuota, onProvider, conv.id, mutate, mode, queueOffline]);
+  }, [requestBody, onQuota, onProvider, conv.id, mutate, mode, queueOffline, settings]);
 
   const privacy = useMemo(
     () => mergePrivacyFindings(scanPrivacy([draft, ...files.map((f) => f.text ?? '')].join('\n')), serverPrivacy),
@@ -617,6 +642,7 @@ export default function ChatPanel({ conv, mutate, settings, onQuota, onProvider,
                   </div>
                 ) : null}
                 <Markdown text={m.content} />
+                <ChatToolCards results={m.toolResults} />
                 {m.panel?.length ? <PanelBlock shots={m.panel} /> : null}
                 {m.sources?.length ? (
                   <details className="mt-3 rounded-xl border border-white/10 bg-black/20 p-2">
