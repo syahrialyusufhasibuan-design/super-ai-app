@@ -39,16 +39,18 @@ registerHooks({
 const { publishPwa } = await import('../src/lib/publish.ts');
 
 let originalFetch = globalThis.fetch;
+const panggilan = [];
 
 function makeFetchMock(responseBody, status = 200) {
   return async (input, init) => {
     const url = typeof input === 'string' ? input : (input.url ?? '');
-    if (typeof input === 'string' && input.startsWith('/api/')) {
-      return new Response(JSON.stringify(responseBody), {
-        status,
-        headers: { 'Content-Type': 'application/json' },
-      });
+    let body = null;
+    try {
+      body = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
+    } catch {
+      body = null;
     }
+    panggilan.push({ url, method: init?.method, body });
     return new Response(JSON.stringify(responseBody), {
       status,
       headers: { 'Content-Type': 'application/json' },
@@ -58,6 +60,7 @@ function makeFetchMock(responseBody, status = 200) {
 
 describe('publishPwa mock', () => {
   beforeEach(() => {
+    panggilan.length = 0;
     globalThis.fetch = makeFetchMock({
       url: 'https://contoh-situs-kafe.netlify.app',
       siteId: 'contoh-situs-kafe',
@@ -85,6 +88,14 @@ describe('publishPwa mock', () => {
     assert.ok(result.url && result.url.match(/^https:\/\//), 'url harus HTTPS');
     assert.strictEqual(result.siteId, 'contoh-situs-kafe');
     assert.ok(Array.isArray(result.warnings), 'warnings harus array');
+
+    // Pastikan fetch palsu menerima panggilan ke /api/publish dengan token dan paket ZIP.
+    assert.strictEqual(panggilan.length, 1, 'harus ada satu panggilan fetch');
+    assert.strictEqual(panggilan[0].url, '/api/publish');
+    assert.strictEqual(panggilan[0].method, 'POST');
+    assert.strictEqual(panggilan[0].body.token, 'token-uji-abc');
+    assert.strictEqual(panggilan[0].body.name, 'Kafe Uji');
+    assert.ok(typeof panggilan[0].body.zip === 'string' && panggilan[0].body.zip.length > 0, 'zip base64 harus terisi');
   });
 
   it('melemparkan error saat token kosong', async () => {
