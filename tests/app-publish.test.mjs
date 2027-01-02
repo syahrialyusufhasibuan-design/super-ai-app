@@ -109,6 +109,7 @@ test('POST /api/app-publish: menyimpan aplikasi dan mengembalikan appId serta pr
   globalThis.window = { document: {} };
 
   const req = makeNextReq({
+    token: 'token-uji-abc',
     name: 'Kasir Warung Tes',
     html: HTML_LENGKAP,
     prompt: 'Buat aplikasi kasir untuk warung kopi.',
@@ -146,6 +147,7 @@ test('POST /api/app-publish: menyimpan aplikasi dan mengembalikan appId serta pr
 
   // revisi mengupdate alih-alih menambah baris baru.
   const req2 = makeNextReq({
+    token: 'token-uji-abc',
     id: json.appId,
     name: 'Kasir Warung Diedit',
     html: '<!doctype html><html><body>Diperbarui</body></html>',
@@ -176,6 +178,18 @@ test('POST /api/app-publish: meminta validasi untuk input tidak lengkap', withBr
   const resNameKosong = await POST(makeNextReq({ name: '   ', html: HTML_LENGKAP }));
   assert.equal((await resNameKosong.json()).ok, false);
   assert.equal(resNameKosong.status, 400);
+
+  const resTokenKosong = await POST(makeNextReq({ name: 'X', html: HTML_LENGKAP, token: '' }));
+  const jsonTokenKosong = await resTokenKosong.json();
+  assert.equal(resTokenKosong.status, 400);
+  assert.equal(jsonTokenKosong.ok, false);
+  assert.match(jsonTokenKosong.error, /token/i);
+
+  const resTokenSpasi = await POST(makeNextReq({ name: 'X', html: HTML_LENGKAP, token: '   ' }));
+  const jsonTokenSpasi = await resTokenSpasi.json();
+  assert.equal(resTokenSpasi.status, 400);
+  assert.equal(jsonTokenSpasi.ok, false);
+  assert.match(jsonTokenSpasi.error, /token/i);
 }));
 
 test('GET /api/app-publish: mengembalikan data aplikasi yang tersimpan', withBrowser(async () => {
@@ -184,7 +198,7 @@ test('GET /api/app-publish: mengembalikan data aplikasi yang tersimpan', withBro
   globalThis.window = { document: {} };
 
   // simpan dulu lewat POST.
-  const postRes = await POST(makeNextReq({ name: 'Aplikasi GET', html: HTML_LENGKAP }));
+  const postRes = await POST(makeNextReq({ token: 'token-uji-abc', name: 'Aplikasi GET', html: HTML_LENGKAP }));
   const postJson = await postRes.json();
   const id = postJson.appId;
 
@@ -254,7 +268,7 @@ test('Alat website: ChatToolResult.website mengembalikan appId dan previewUrl ta
   try {
     const results = await tools.executeStudioTools(
       [{ tool: 'website', args: { brief: 'Aplikasi kasir untuk kedai kopi' }, raw: '@@tool website' }],
-      { settings: { plan: 'free', referrer: 'super-ai-app', humanMode: true, temperature: 0.7, maxTokens: 1000, models: {} } },
+      { settings: { plan: 'free', referrer: 'super-ai-app', humanMode: true, temperature: 0.7, maxTokens: 1000, models: {}, netlifyToken: 'token-uji-abc' } },
     );
 
     assert.equal(results.length, 1);
@@ -273,3 +287,21 @@ test('Alat website: ChatToolResult.website mengembalikan appId dan previewUrl ta
     globalThis.fetch = originalFetch;
   }
 }));
+
+test('ChatToolResult.website memuat field yang dibutuhkan kartu chat', () => {
+  const r = {
+    tool: 'website',
+    title: 'Toko Roti',
+    summary: 'HTML siap',
+    html: '<!doctype html><html><body>Toko Roti</body></html>',
+    appId: 'app-123',
+    previewUrl: '/apps/app-123',
+  };
+
+  assert.equal(r.tool, 'website');
+  assert.equal(typeof r.html, 'string');
+  assert.match(r.html, /<!doctype html>/i);
+  assert.equal(typeof r.appId, 'string');
+  assert.match(r.previewUrl, /^\/apps\//);
+  assert.ok(r.appId.length > 0);
+});

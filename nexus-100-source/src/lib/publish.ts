@@ -23,7 +23,7 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 export async function publishPwa(input: { name: string; html: string; token: string; siteId?: string }): Promise<PublishResult> {
-  const token = input.token.trim();
+  const token = typeof input.token === 'string' ? input.token.trim() : '';
   if (!token) {
     throw new Error('Netlify personal access token belum diisi. Buka Pengaturan → Publikasi PWA dulu, lalu tekan Publikasikan lagi.');
   }

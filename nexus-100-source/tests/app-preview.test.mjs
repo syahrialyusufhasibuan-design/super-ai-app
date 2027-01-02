@@ -89,6 +89,7 @@ test('name dan html yang sah harus kembali appId dan previewUrl', async () => {
   resetBrowser();
   const html = '<!doctype html><html lang="id"><head><title>Tes</title></head><body><p>Halo</p></body></html>';
   const res = await POST(makeBody({
+    token: 'token-uji-abc',
     name: 'Halaman Tes',
     html,
     prompt: 'Buat halaman tes pendek.',
@@ -118,6 +119,7 @@ test('spec berupa Record<string,unknown> harus tersimpan tanpa error tipe', asyn
     meta: { note: 'bukan hanya string' },
   };
   const res = await POST(makeBody({
+    token: 'token-uji-abc',
     name: 'Halaman Kontrak',
     html: '<!doctype html><html><body>Kontrak</body></html>',
     spec,

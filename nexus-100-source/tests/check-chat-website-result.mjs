@@ -10,7 +10,7 @@ describe('Chat website tool result', () => {
         name: 'Website chat tes',
         html: '<!doctype html><html><head><meta charset="utf-8"><title>Website chat tes</title></head><body>' + brief + '</body></html>',
         prompt: brief,
-        token: '',
+        token: 'token-uji-abc',
       },
       undefined,
       60_000,

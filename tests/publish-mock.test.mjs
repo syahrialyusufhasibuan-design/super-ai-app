@@ -109,6 +109,17 @@ describe('publishPwa mock', () => {
     );
   });
 
+  it('melemparkan error saat token hanya spasi', async () => {
+    await assert.rejects(
+      () => publishPwa({
+        name: 'Kafe Uji',
+        html: '<input type="text" name="x"><html></html>',
+        token: '   ',
+      }),
+      /Netlify personal access token belum diisi/,
+    );
+  });
+
   it('menolak url yang bukan HTTPS', async () => {
     globalThis.fetch = makeFetchMock({
       url: 'http://contoh-situs-kafe.netlify.app',

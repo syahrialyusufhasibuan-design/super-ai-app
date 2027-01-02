@@ -155,13 +155,19 @@ async function jalankanWebsite(call: ToolCall, options: ExecuteToolOptions): Pro
     html: hasil.html,
   };
 
-  const savedApp = await publishAppFromChat({
-    name: hasil.judul,
-    html: hasil.html,
-    prompt: brief,
-    settings: options.settings,
-    onQuota: options.onQuota,
-  });
+  let savedApp: { appId: string; previewUrl: string } | null = null;
+  try {
+    savedApp = await publishAppFromChat({
+      name: hasil.judul,
+      html: hasil.html,
+      prompt: brief,
+      settings: options.settings,
+      onQuota: options.onQuota,
+    });
+  } catch (e) {
+    // Token kosong atau ditolak server: kartu website tetap tampil, pesan penolakan ikut di ringkasan.
+    result.summary += ` · ${e instanceof Error ? e.message : 'Gagal menyimpan aplikasi.'}`;
+  }
   result.appId = savedApp?.appId;
   result.previewUrl = savedApp?.previewUrl;
   if (savedApp) {
@@ -191,25 +197,27 @@ interface PublishAppFromChatInput {
   onQuota?: (ms: number) => void;
 }
 
-async function publishAppFromChat(input: PublishAppFromChatInput): Promise<{ appId: string; previewUrl: string } | null> {
-  try {
-    const token = (input.settings as Settings & { netlifyToken?: string }).netlifyToken?.trim().toString() ?? '';
-    const res = await postJson<{ ok: boolean; appId?: string; previewUrl?: string; error?: string }>(
-      '/api/app-publish',
-      {
-        name: input.name,
-        html: input.html,
-        prompt: input.prompt,
-        token,
-      },
-      undefined,
-      60_000,
-    );
-    if (!res.ok || !res.appId || !res.previewUrl) return null;
-    return { appId: res.appId, previewUrl: res.previewUrl };
-  } catch {
-    return null;
+async function publishAppFromChat(input: PublishAppFromChatInput): Promise<{ appId: string; previewUrl: string }> {
+  const rawToken = (input.settings as Settings & { netlifyToken?: unknown } | null)?.netlifyToken;
+  const token = typeof rawToken === 'string' ? rawToken.trim() : '';
+  if (!token) {
+    throw new Error('Netlify personal access token belum diisi atau hanya spasi. Isi di Pengaturan → Publikasi PWA.');
   }
+  const res = await postJson<{ ok: boolean; appId?: string; previewUrl?: string; error?: string }>(
+    '/api/app-publish',
+    {
+      name: input.name,
+      html: input.html,
+      prompt: input.prompt,
+      token,
+    },
+    undefined,
+    60_000,
+  );
+  if (!res.ok || !res.appId || !res.previewUrl) {
+    throw new Error(res.error || 'Aplikasi gagal disimpan untuk Studio.');
+  }
+  return { appId: res.appId, previewUrl: res.previewUrl };
 }
 
 export interface ExecuteToolOptions {
